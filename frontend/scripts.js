@@ -6,10 +6,7 @@
     }
 
     /* ============ КОНФИГУРАЦИЯ ============ */
-    var OWNER_PHONE = '375291234567';
-    var OWNER_TG = 'username';
-    var TG_BOT_TOKEN = '';
-    var TG_CHAT_ID = '';
+    var ORDERS_ENDPOINT = '/api/v1/orders';
 
     /* ============ СПРАВОЧНИКИ КАЛЬКУЛЯТОРА ============ */
     var TABS = [
@@ -1237,70 +1234,29 @@
     window.removeQoFile = function (i) { if (qoFiles[i]) URL.revokeObjectURL(qoFiles[i].url); qoFiles.splice(i, 1); renderFileList(qoFiles, 'qoPreviews', 'removeQoFile'); };
 
     /* ============ ОТПРАВКА ЗАЯВОК ============ */
-    function copyToClipboard(text) {
-        try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(text).catch(function () { });
-            } else {
-                var ta = document.createElement('textarea');
-                ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-                document.body.appendChild(ta); ta.select();
-                try { document.execCommand('copy'); } catch (e) { }
-                document.body.removeChild(ta);
-            }
-        } catch (e) { }
-    }
+    function sendOrderRequest(payload, fileArr, onDone) {
+        var formData = new FormData();
+        formData.append('payload', JSON.stringify(payload));
 
-    function sendToTelegramBot(msg, fileArr) {
-        if (!TG_BOT_TOKEN || !TG_CHAT_ID) return Promise.resolve(false);
-        var textPromise = fetch('https://api.telegram.org/bot' + TG_BOT_TOKEN + '/sendMessage', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: TG_CHAT_ID, text: msg })
+        (fileArr || []).forEach(function (item) {
+            if (item && item.file) formData.append('files', item.file, item.file.name);
         });
-        var photoPromises = (fileArr || []).map(function (item) {
-            var fd = new FormData(); fd.append('chat_id', TG_CHAT_ID); fd.append('photo', item.file);
-            return fetch('https://api.telegram.org/bot' + TG_BOT_TOKEN + '/sendPhoto', { method: 'POST', body: fd });
+
+        return fetch(ORDERS_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' },
+            body: formData,
+            credentials: 'same-origin'
+        }).then(function (response) {
+            if (!response.ok) throw new Error('Order request failed with status ' + response.status);
+            return response.json();
+        }).then(function (order) {
+            if (onDone) onDone(order);
+            return order;
+        }, function () {
+            showToast('Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.', true);
+            return null;
         });
-        return Promise.all([textPromise].concat(photoPromises)).then(function () { return true; }).catch(function () { return false; });
-    }
-
-    function dispatchOrder(channel, msg, fileArr, onDone) {
-        var files = (fileArr || []).map(function (x) { return x.file; }).filter(Boolean);
-        copyToClipboard(msg);
-        if (TG_BOT_TOKEN && TG_CHAT_ID) {
-            sendToTelegramBot(msg, fileArr).then(function (ok) {
-                if (ok) { if (onDone) onDone('bot'); return; }
-                openMessengerOrShare(channel, msg, files, onDone);
-            });
-            return;
-        }
-        openMessengerOrShare(channel, msg, files, onDone);
-    }
-
-    function openMessengerOrShare(channel, msg, files, onDone) {
-        if (channel !== 'call' && files.length > 0 && navigator.share && navigator.canShare) {
-            try {
-                if (navigator.canShare({ files: files })) {
-                    navigator.share({ title: 'Заявка на химчистку', text: msg, files: files })
-                        .then(function () { if (onDone) onDone('shared'); })
-                        .catch(function (err) {
-                            if (err && err.name === 'AbortError') return;
-                            openChannelUrl(channel, msg, files.length, onDone);
-                        });
-                    return;
-                }
-            } catch (e) { }
-        }
-        openChannelUrl(channel, msg, files.length, onDone);
-    }
-
-    function openChannelUrl(channel, msg, filesCount, onDone) {
-        var enc = encodeURIComponent(msg);
-        var url = 'tel:+' + OWNER_PHONE;
-        if (channel === 'telegram') url = 'https://t.me/' + OWNER_TG + '?text=' + enc;
-        else if (channel === 'viber') url = 'viber://chat?number=%2B' + OWNER_PHONE;
-        window.open(url, '_blank');
-        if (onDone) onDone(filesCount > 0 ? 'url_with_files' : 'url');
     }
 
     /* ============ РЕЖИМЫ КАЛЬКУЛЯТОР / ФОТО ============ */
@@ -1372,15 +1328,19 @@
         if (calcFiles.length > 0) msg += '\nПрикреплено фото: ' + calcFiles.length + ' шт.';
         if (comment) msg += '\nКомментарий: ' + comment;
 
-        dispatchOrder(channel, msg, calcFiles, function (mode) {
+        sendOrderRequest({
+            source: 'calculator',
+            reply_channel: channel,
+            phone: phone,
+            comment: comment || null,
+            summary: msg,
+            total: finalTotal,
+            currency: 'BYN',
+            items: state.cart,
+            consent: true
+        }, calcFiles, function () {
             closeOrderModal();
-            if (mode === 'url_with_files') {
-                showToast('✅ Заявка принята! Текст скопирован — прикрепите фото в чате.');
-            } else if (channel === 'viber' && mode === 'url') {
-                showToast('✅ Заявка принята! Текст скопирован — вставьте его в Viber.');
-            } else {
-                showToast('✅ Спасибо за заказ! Цена зафиксирована, свяжемся в течение 15 минут.');
-            }
+            showToast('✅ Спасибо за заказ! Цена зафиксирована, свяжемся в течение 15 минут.');
 
             resetCalculator();
             clearFileList(calcFiles, 'calcPreviews', 'removeCalcFile');
@@ -1410,9 +1370,15 @@
         var msg = '📷 Запрос расчёта по фото\nТелефон: ' + phone + '\nФото: ' + photoFiles.length + ' шт.';
         if (comment) msg += '\nКомментарий: ' + comment;
 
-        dispatchOrder(channel, msg, photoFiles, function (mode) {
-            if (mode === 'url_with_files') showToast('✅ Спасибо за заказ! Текст скопирован — прикрепите фото в чате.');
-            else showToast('✅ Спасибо за заказ! Технолог ответит в течение 15 минут.');
+        sendOrderRequest({
+            source: 'photo_calculation',
+            reply_channel: channel,
+            phone: phone,
+            comment: comment || null,
+            summary: msg,
+            consent: true
+        }, photoFiles, function () {
+            showToast('✅ Спасибо за заказ! Технолог ответит в течение 15 минут.');
             clearFileList(photoFiles, 'previews', 'removePhotoFile');
             document.getElementById('pvPhone').value = '';
             document.getElementById('pvComment').value = '';
@@ -1447,9 +1413,14 @@
         var msg = '📷 Запрос оценки по фото\nТелефон: ' + phone;
         if (pfFiles.length > 0) msg += '\nФото: ' + pfFiles.length + ' шт.';
 
-        dispatchOrder(channel, msg, pfFiles, function (mode) {
-            if (mode === 'url_with_files') showToast('✅ Спасибо за заказ! Текст скопирован — прикрепите фото в чате.');
-            else showToast('✅ Спасибо за заказ! Технолог ответит за 5–15 минут.');
+        sendOrderRequest({
+            source: 'phone_photo_estimate',
+            reply_channel: channel,
+            phone: phone,
+            summary: msg,
+            consent: true
+        }, pfFiles, function () {
+            showToast('✅ Спасибо за заказ! Технолог ответит за 5–15 минут.');
             clearFileList(pfFiles, 'pfPreviews', 'removePfFile');
             document.getElementById('pfPhone').value = '';
             c.checked = false;
@@ -1474,9 +1445,15 @@
         var msg = '📷 Расчёт стоимости по фото\nИмя: ' + name + '\nТелефон: ' + phone;
         if (finalFiles.length > 0) msg += '\nФото: ' + finalFiles.length + ' шт.';
 
-        dispatchOrder(channel, msg, finalFiles, function (mode) {
-            if (mode === 'url_with_files') showToast('✅ Спасибо за заказ! Текст скопирован — прикрепите фото в чате.');
-            else showToast('✅ Спасибо за заказ! Технолог ответит в течение 15 минут.');
+        sendOrderRequest({
+            source: 'final_photo_form',
+            reply_channel: channel,
+            name: name,
+            phone: phone,
+            summary: msg,
+            consent: true
+        }, finalFiles, function () {
+            showToast('✅ Спасибо за заказ! Технолог ответит в течение 15 минут.');
             clearFileList(finalFiles, 'finalPreviews', 'removeFinalFile');
             document.getElementById('finalForm').reset();
         });
@@ -1507,10 +1484,17 @@
         if (qoFiles.length > 0) msg += '\nФото: ' + qoFiles.length + ' шт.';
         if (comment) msg += '\nКомментарий: ' + comment;
 
-        dispatchOrder(channel, msg, qoFiles, function (mode) {
+        sendOrderRequest({
+            source: 'quick_order',
+            reply_channel: channel,
+            name: name || null,
+            phone: phone,
+            comment: comment || null,
+            summary: msg,
+            consent: true
+        }, qoFiles, function () {
             closeQuickOrder();
-            if (mode === 'url_with_files') showToast('✅ Спасибо за заказ! Текст скопирован — прикрепите фото в чате.');
-            else showToast('✅ Спасибо за заказ! Технолог свяжется с вами.');
+            showToast('✅ Спасибо за заказ! Технолог свяжется с вами.');
             clearFileList(qoFiles, 'qoPreviews', 'removeQoFile');
             document.getElementById('qoName').value = '';
             document.getElementById('qoPhone').value = '';

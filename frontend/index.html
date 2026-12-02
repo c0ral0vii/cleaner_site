@@ -528,8 +528,12 @@
                                 <span class="gif-live-pill"><span class="gif-live-dot"></span>6 сек</span>
                             </div>
                             <div class="hero-gif-media">
-                                <video src="hero-process.mp4" autoplay muted loop playsinline preload="auto"
-                                    onerror="this.style.display='none';document.getElementById('gifFallback').style.display='flex';"></video>
+                                <video autoplay muted loop playsinline preload="metadata"
+                                    poster="assets/hero-process-poster-360.webp"
+                                    onerror="this.style.display='none';document.getElementById('gifFallback').style.display='flex';">
+                                    <source src="assets/hero-process-360.mp4" type="video/mp4" media="(max-width: 560px)">
+                                    <source src="assets/hero-process-540.mp4" type="video/mp4">
+                                </video>
                                 <div class="gif-sim" id="gifFallback">
                                     <div class="sim-couch">
                                         <div class="sim-dirty"></div>
@@ -832,7 +836,11 @@
 
             <div class="feature-row">
                 <div class="feature-img-wrap">
-                    <img src="feature-drying.jpg" alt="Турбосушка дивана за 2 часа" loading="lazy">
+                    <img src="assets/feature-drying-1200.webp"
+                        srcset="assets/feature-drying-480.webp 480w, assets/feature-drying-768.webp 768w, assets/feature-drying-1200.webp 1200w"
+                        sizes="(max-width: 600px) calc(100vw - 24px), (max-width: 800px) calc(100vw - 32px), 522px"
+                        width="1200" height="900" alt="Турбосушка дивана за 2 часа" loading="lazy"
+                        decoding="async">
                 </div>
                 <div class="feature-text">
                     <h3><svg class="v-ico v-md">
@@ -851,7 +859,11 @@
 
             <div class="feature-row reverse">
                 <div class="feature-img-wrap">
-                    <img src="feature-smell.jpg" alt="Мастер вымывает загрязнения и запах экстрактором" loading="lazy">
+                    <img src="assets/feature-smell-1200.webp"
+                        srcset="assets/feature-smell-480.webp 480w, assets/feature-smell-768.webp 768w, assets/feature-smell-1200.webp 1200w"
+                        sizes="(max-width: 600px) calc(100vw - 24px), (max-width: 800px) calc(100vw - 32px), 522px"
+                        width="1200" height="900" alt="Мастер вымывает загрязнения и запах экстрактором"
+                        loading="lazy" decoding="async">
                 </div>
                 <div class="feature-text">
                     <h3><svg class="v-ico v-md">
@@ -870,7 +882,11 @@
 
             <div class="feature-row">
                 <div class="feature-img-wrap">
-                    <img src="feature-stains.jpg" alt="Удаление сложных пятен профессиональной насадкой" loading="lazy">
+                    <img src="assets/feature-stains-1200.webp"
+                        srcset="assets/feature-stains-480.webp 480w, assets/feature-stains-768.webp 768w, assets/feature-stains-1200.webp 1200w"
+                        sizes="(max-width: 600px) calc(100vw - 24px), (max-width: 800px) calc(100vw - 32px), 522px"
+                        width="1200" height="900" alt="Удаление сложных пятен профессиональной насадкой"
+                        loading="lazy" decoding="async">
                 </div>
                 <div class="feature-text">
                     <h3><svg class="v-ico v-md">
@@ -893,7 +909,10 @@
     <section class="phone-block">
         <div class="container phone-block-inner">
             <div class="phone-visual">
-                <img src="phone-chat.jpg" alt="Пример переписки в мессенджере" loading="lazy">
+                <img src="assets/phone-chat-960.webp"
+                    srcset="assets/phone-chat-320.webp 320w, assets/phone-chat-640.webp 640w, assets/phone-chat-960.webp 960w"
+                    sizes="(max-width: 940px) 280px, 380px" width="960" height="960"
+                    alt="Пример переписки в мессенджере" loading="lazy" decoding="async">
             </div>
             <div class="phone-text">
                 <h2>Не знаете цену? Просто пришлите фото</h2>
@@ -1929,8 +1948,8 @@
                         <use href="#c-phone" />
                     </svg> Позвонить</button>
             </div>
-            <div class="order-hint" style="text-align:center;">На телефоне фото и текст передаются прямо в мессенджер.
-                На ПК откроется чат с текстом.</div>
+            <div class="order-hint" style="text-align:center;">Заявка и фотографии отправятся технологу.
+                Ответ придёт выбранным способом.</div>
         </div>
     </div>
 
