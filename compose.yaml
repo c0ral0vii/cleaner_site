@@ -1,0 +1,100 @@
+name: cleaner-site
+
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cleaner}:${POSTGRES_PASSWORD:-cleaner}@postgres:5432/${POSTGRES_DB:-cleaner}
+  REDIS_URL: redis://redis:6379/0
+  BOT_TOKEN: ${BOT_TOKEN:-}
+  ADMIN_IDS: ${ADMIN_IDS:-}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-change-me}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+  MEDIA_DIR: /app/var/media
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cleaner}
+      POSTGRES_USER: ${POSTGRES_USER:-cleaner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cleaner}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      target: application
+    command:
+      - /bin/sh
+      - -c
+      - alembic upgrade head && exec uvicorn src.backend.main:app --host 0.0.0.0 --port 8000
+    environment: *app-environment
+    volumes:
+      - media-data:/app/var/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2)
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  bot:
+    build:
+      context: .
+      target: application
+    command: ["python", "-m", "src.bot.main"]
+    environment: *app-environment
+    volumes:
+      - media-data:/app/var/media
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+    ports:
+      - "${HTTP_PORT:-8000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
+  media-data:

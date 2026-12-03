@@ -8,3 +8,16 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local runtime data and secrets
+.env*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+var/
+.pytest_cache
+.ruff_cache
+__pycache__
+.agents
+.aws

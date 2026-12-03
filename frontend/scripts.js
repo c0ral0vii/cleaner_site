@@ -7,6 +7,8 @@
 
     /* ============ КОНФИГУРАЦИЯ ============ */
     var ORDERS_ENDPOINT = '/api/v1/orders';
+    var SITE_CONFIG_ENDPOINT = '/api/v1/site-config';
+    var MINIMUM_ORDER = 100;
 
     /* ============ СПРАВОЧНИКИ КАЛЬКУЛЯТОРА ============ */
     var TABS = [
@@ -87,15 +89,163 @@
         ],
         pillow: [{ id: 'smell', name: 'Удаление запаха', price: 10, qtyRule: 'capped' }]
     };
+    var STANDALONE_SERVICES = [
+        { id: 'pet_hair', name: 'Удаление шерсти', price: 20, price_prefix: 'от' },
+        { id: 'tufting', name: 'Каретная стяжка', price: 1.5, price_suffix: 'коэф.' },
+        { id: 'old_stain', name: 'Сложное застарелое пятно', price: 20, price_prefix: '+' }
+    ];
+
+    function applyCalculatorConfig(config) {
+        if (!config) return;
+        if (Array.isArray(config.tabs)) TABS = config.tabs;
+        if (Array.isArray(config.sofa_types)) SOFA_TYPES = config.sofa_types;
+        if (Array.isArray(config.sofa_meters)) SOFA_METERS = config.sofa_meters;
+        if (config.sofa_prices) SOFA_PRICES = config.sofa_prices;
+        if (Array.isArray(config.fabrics)) FABRICS = config.fabrics;
+        if (Array.isArray(config.chair_kinds)) CHAIR_KINDS = config.chair_kinds;
+        if (Array.isArray(config.stool_kinds)) STOOL_KINDS = config.stool_kinds;
+        if (Array.isArray(config.pouf_kinds)) POUF_KINDS = config.pouf_kinds;
+        if (Array.isArray(config.mattress_sizes)) MATTRESS_SIZES = config.mattress_sizes;
+        if (Array.isArray(config.pillow_sizes)) PILLOW_SIZES = config.pillow_sizes;
+        if (config.extras) EXTRAS_DEF = config.extras;
+        if (Array.isArray(config.standalone_services)) STANDALONE_SERVICES = config.standalone_services;
+        if (Number(config.minimum_order) > 0) MINIMUM_ORDER = Number(config.minimum_order);
+    }
+
+    function priceRow(name, price) {
+        return '<tr><td>' + esc(name) + '</td><td>' + price + '</td></tr>';
+    }
+
+    function renderPublicPriceTables() {
+        var sofaTable = document.getElementById('sofaPriceTable');
+        var mattressTable = document.getElementById('mattressPriceTable');
+        var miscTable = document.getElementById('miscPriceTable');
+        var minimumOrderText = document.getElementById('minimumOrderText');
+
+        if (sofaTable) {
+            var sofaHtml = '';
+            for (var s = 0; s < SOFA_TYPES.length; s++) {
+                var type = SOFA_TYPES[s];
+                for (var m = 0; m < SOFA_METERS.length; m++) {
+                    var meter = SOFA_METERS[m];
+                    var price = SOFA_PRICES[type.id] && SOFA_PRICES[type.id][meter.id];
+                    if (price) sofaHtml += priceRow('Диван ' + type.name.toLowerCase() + ' ' + meter.label, fmt(price) + ' BYN');
+                }
+            }
+            for (var c = 0; c < CHAIR_KINDS.length; c++) {
+                sofaHtml += priceRow('Кресло ' + CHAIR_KINDS[c].name.toLowerCase(), fmt(CHAIR_KINDS[c].price) + ' BYN');
+            }
+            sofaTable.innerHTML = sofaHtml;
+        }
+
+        if (mattressTable) {
+            var mattressHtml = '';
+            for (var i = 0; i < MATTRESS_SIZES.length; i++) {
+                var mattress = MATTRESS_SIZES[i];
+                mattressHtml += priceRow(
+                    'Матрас ' + mattress.name.toLowerCase() + ' (1 / 2 стороны)',
+                    fmt(mattress.price) + ' / ' + fmt(mattress.price * 2) + ' BYN'
+                );
+            }
+            mattressTable.innerHTML = mattressHtml;
+        }
+
+        if (miscTable) {
+            var miscHtml = '';
+            var groups = [
+                { prefix: 'Стул ', items: STOOL_KINDS },
+                { prefix: 'Пуфик ', items: POUF_KINDS },
+                { prefix: 'Подушка ', items: PILLOW_SIZES }
+            ];
+            for (var g = 0; g < groups.length; g++) {
+                for (var n = 0; n < groups[g].items.length; n++) {
+                    var item = groups[g].items[n];
+                    miscHtml += priceRow(groups[g].prefix + item.name.toLowerCase(), fmt(item.price) + ' BYN');
+                }
+            }
+            for (var x = 0; x < STANDALONE_SERVICES.length; x++) {
+                var service = STANDALONE_SERVICES[x];
+                var value = (service.price_prefix || '') + (service.price_prefix ? ' ' : '') + fmt(service.price) + ' ' + (service.price_suffix || 'BYN');
+                miscHtml += priceRow(service.name, value);
+            }
+            miscTable.innerHTML = miscHtml;
+        }
+
+        if (minimumOrderText) minimumOrderText.textContent = 'Минимальный заказ — ' + fmt(MINIMUM_ORDER) + ' BYN. Сушка турбосушкой уже включена в стоимость.';
+    }
+
+    function applySiteImages(images) {
+        (images || []).forEach(function (image) {
+            var poster = document.querySelector('[data-site-image-poster="' + image.key + '"]');
+            if (poster) poster.setAttribute('poster', image.desktop_url);
+
+            var elements = document.querySelectorAll('[data-site-image="' + image.key + '"]');
+            for (var i = 0; i < elements.length; i++) {
+                var element = elements[i];
+                element.src = image.desktop_url;
+                element.srcset = image.mobile_url + ' ' + image.mobile_width + 'w, '
+                    + image.tablet_url + ' ' + image.tablet_width + 'w, '
+                    + image.desktop_url + ' ' + image.desktop_width + 'w';
+                if (element.classList.contains('ba-img')) {
+                    element.sizes = '(max-width: 600px) calc(100vw - 24px), (max-width: 900px) calc(50vw - 24px), 370px';
+                }
+                if (image.alt) element.alt = image.alt;
+            }
+        });
+    }
+
+    function applySiteContacts(contacts) {
+        if (!contacts) return;
+        var links = [
+            ['a[href^="tel:"]', contacts.phone_url],
+            ['a[href^="https://wa.me/"]', contacts.whatsapp_url],
+            ['a[href^="viber://chat"]', contacts.viber_url],
+            ['a[href^="https://t.me/"]', contacts.telegram_url]
+        ];
+        for (var i = 0; i < links.length; i++) {
+            var elements = document.querySelectorAll(links[i][0]);
+            for (var n = 0; n < elements.length; n++) {
+                elements[n].setAttribute('href', links[i][1]);
+            }
+        }
+        var instagramLinks = document.querySelectorAll('[data-contact-instagram-link]');
+        for (var x = 0; x < instagramLinks.length; x++) {
+            instagramLinks[x].setAttribute('href', contacts.instagram_url);
+        }
+        var phoneLabels = document.querySelectorAll('[data-contact-phone]');
+        for (var p = 0; p < phoneLabels.length; p++) {
+            phoneLabels[p].textContent = contacts.phone_display;
+        }
+        var instagramLabels = document.querySelectorAll('[data-contact-instagram]');
+        for (var g = 0; g < instagramLabels.length; g++) {
+            instagramLabels[g].textContent = '@' + contacts.instagram_username
+                + ' · фото «до/после», видео процесса';
+        }
+    }
+
+    function loadSiteConfig() {
+        return fetch(SITE_CONFIG_ENDPOINT, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        }).then(function (response) {
+            if (!response.ok) throw new Error('Site config request failed with status ' + response.status);
+            return response.json();
+        }).then(function (config) {
+            applyCalculatorConfig(config.calculator);
+            applySiteContacts(config.contacts);
+            applySiteImages(config.images);
+        });
+    }
 
     function createEmptyDraft() {
         return {
-            sofa: { kind: null, meter: null, fabric: 'std', qty: 1, extras: {} },
-            chair: { kind: null, fabric: 'std', qty: 1, extras: {} },
-            stool: { kind: null, fabric: 'std', qty: 1, extras: {} },
-            pouf: { kind: null, fabric: 'std', qty: 1, extras: {} },
+            sofa: { kind: null, meter: null, fabric: 'unknown', qty: 1, extras: {} },
+            chair: { kind: null, fabric: 'unknown', qty: 1, extras: {} },
+            stool: { kind: null, fabric: 'unknown', qty: 1, extras: {} },
+            pouf: { kind: null, fabric: 'unknown', qty: 1, extras: {} },
             mattress: { size: null, sides: null, qty: 1, extras: {} },
-            pillow: { kind: null, fabric: 'std', qty: 1, extras: {} }
+            pillow: { kind: null, fabric: 'unknown', qty: 1, extras: {} }
         };
     }
 
@@ -795,14 +945,14 @@
         hintEl.style.display = 'none';
         ctaBtn.classList.remove('is-disabled');
 
-        var finalTotal = subtotal < 100 ? 100 : subtotal;
+        var finalTotal = subtotal < MINIMUM_ORDER ? MINIMUM_ORDER : subtotal;
 
-        if (subtotal < 100) {
-            var diff = Math.round((100 - subtotal) * 100) / 100;
-            priceEl.textContent = '100 BYN';
-            minNote.innerHTML = '<b>' + vIco('c-warn', 'v-sm') + ' Внимание: минимальный заказ 100 BYN. Итого к оплате: 100 BYN.</b><br>Сейчас сумма позиций <b>' + fmt(subtotal) + ' BYN</b> — добавьте ещё на <b>' + fmt(diff) + ' BYN</b>, они войдут в эту же сумму.';
+        if (subtotal < MINIMUM_ORDER) {
+            var diff = Math.round((MINIMUM_ORDER - subtotal) * 100) / 100;
+            priceEl.textContent = fmt(MINIMUM_ORDER) + ' BYN';
+            minNote.innerHTML = '<b>' + vIco('c-warn', 'v-sm') + ' Внимание: минимальный заказ ' + fmt(MINIMUM_ORDER) + ' BYN. Итого к оплате: ' + fmt(MINIMUM_ORDER) + ' BYN.</b><br>Сейчас сумма позиций <b>' + fmt(subtotal) + ' BYN</b> — добавьте ещё на <b>' + fmt(diff) + ' BYN</b>, они войдут в эту же сумму.';
             minNote.style.display = 'block';
-            ctaBtn.innerHTML = vIco('c-lock', 'v-sm') + ' Оформить заявку за 100 BYN';
+            ctaBtn.innerHTML = vIco('c-lock', 'v-sm') + ' Оформить заявку за ' + fmt(MINIMUM_ORDER) + ' BYN';
         } else {
             priceEl.textContent = fmt(subtotal) + ' BYN';
             minNote.style.display = 'none';
@@ -885,9 +1035,10 @@
             return;
         }
 
-        var isMinApplied = (subtotal < 100);
-        var finalTotal = isMinApplied ? 100 : subtotal;
+        var isMinApplied = (subtotal < MINIMUM_ORDER);
+        var finalTotal = isMinApplied ? MINIMUM_ORDER : subtotal;
         priceEl.textContent = fmt(finalTotal) + ' BYN';
+        minEl.textContent = 'Внимание: минимальный заказ ' + fmt(MINIMUM_ORDER) + ' BYN. Итого к оплате: ' + fmt(MINIMUM_ORDER) + ' BYN';
         minEl.style.display = isMinApplied ? 'block' : 'none';
 
         var mains = state.cart.filter(function (it) { return it.type === 'main'; });
@@ -1319,11 +1470,11 @@
         }
 
         var subtotal = getCartSubtotal();
-        var isMinApplied = (subtotal < 100);
-        var finalTotal = isMinApplied ? 100 : subtotal;
+        var isMinApplied = (subtotal < MINIMUM_ORDER);
+        var finalTotal = isMinApplied ? MINIMUM_ORDER : subtotal;
 
         var msg = '🔒 Заявка на химчистку\n' + lines.join('\n')
-            + '\nИтого: ' + fmt(finalTotal) + ' BYN' + (isMinApplied ? ' (минимальный заказ 100 BYN)' : '')
+            + '\nИтого: ' + fmt(finalTotal) + ' BYN' + (isMinApplied ? ' (минимальный заказ ' + fmt(MINIMUM_ORDER) + ' BYN)' : '')
             + '\nТелефон: ' + phone;
         if (calcFiles.length > 0) msg += '\nПрикреплено фото: ' + calcFiles.length + ' шт.';
         if (comment) msg += '\nКомментарий: ' + comment;
@@ -1602,6 +1753,7 @@
 
     /* ============ ЗАПУСК ============ */
     function init() {
+        renderPublicPriceTables();
         renderTabs();
         renderSubpanel();
         renderCart();
@@ -1613,7 +1765,13 @@
         initMiscForms();
     }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-    else init();
+    function start() {
+        loadSiteConfig().then(init).catch(function () {
+            init();
+        });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 
 })();
