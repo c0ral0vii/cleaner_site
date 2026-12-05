@@ -7,6 +7,7 @@
     <title>Химчистка мебели в Минске — Точная цена за 15 секунд</title>
     <meta name="description"
         content="Химчистка дивана, матраса, кресла, подушек. Убираем мочу, запах, следы животных. Сушка включена. Фиксируем цену.">
+    <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="stylesheet" href="style.css">
 </head>
 
@@ -529,6 +530,7 @@
                             </div>
                             <div class="hero-gif-media">
                                 <video autoplay muted loop playsinline preload="metadata"
+                                    data-site-video="hero_process_video"
                                     data-site-image-poster="hero_process_poster"
                                     poster="assets/hero-process-poster-360.webp"
                                     onerror="this.style.display='none';document.getElementById('gifFallback').style.display='flex';">
@@ -579,7 +581,7 @@
                         <div class="hs-head"><svg class="v-ico v-sm">
                                 <use href="#c-bolt" />
                             </svg> Быстрый расчёт в 1 клик — нажмите вашу задачу:</div>
-                        <div class="hs-grid">
+                        <div class="hs-grid" id="quickSetsGrid">
                             <button type="button" class="hs-card" data-scenario="cat_sofa">
                                 <div class="hs-left">
                                     <span class="hs-ico"><svg class="v-ico v-md">
@@ -811,12 +813,12 @@
                             </svg> Не уверены в ткани? Проверим и согласуем до старта.</div>
                         <label class="consent-line">
                             <input type="checkbox" id="pvConsent">
-                            <span>Согласен на обработку персональных данных и принимаю <a href="#privacy"
-                                    onclick="event.preventDefault();openPrivacyModal();">политику
-                                    конфиденциальности</a>.</span>
+                            <span>Согласен на обработку персональных данных; с <a href="#privacy"
+                                    onclick="event.preventDefault();openPrivacyModal();">политикой
+                                    обработки персональных данных</a> ознакомлен.</span>
                         </label>
 
-                        <button type="button" class="btn btn-primary btn-block" onclick="submitPhotoForm()"
+                        <button type="button" class="btn btn-primary btn-block order-submit" data-order-submit onclick="submitPhotoForm()"
                             style="margin-top:8px;"><svg class="v-ico v-sm">
                                 <use href="#c-send" />
                             </svg> Узнать точную цену</button>
@@ -940,11 +942,11 @@
                         style="margin-bottom:10px;">
 
                     <div class="order-channels" style="grid-template-columns:1fr 1fr;">
-                        <button type="button" onclick="submitPhoneBlock('viber')" class="channel-btn ch-vb"><svg
+                        <button type="button" onclick="submitPhoneBlock('viber')" class="channel-btn ch-vb order-submit" data-order-submit><svg
                                 class="v-ico v-sm v-white">
                                 <use href="#c-vb" />
                             </svg> Viber</button>
-                        <button type="button" onclick="submitPhoneBlock('telegram')" class="channel-btn ch-tg"><svg
+                        <button type="button" onclick="submitPhoneBlock('telegram')" class="channel-btn ch-tg order-submit" data-order-submit><svg
                                 class="v-ico v-sm v-white">
                                 <use href="#c-tg" />
                             </svg> Telegram</button>
@@ -955,9 +957,9 @@
                         </svg> Не уверены в ткани? Проверим и согласуем до старта.</div>
                     <label class="consent-line" style="margin-top:8px;">
                         <input type="checkbox" id="phoneConsent">
-                        <span>Согласен на обработку персональных данных и принимаю <a href="#privacy"
-                                onclick="event.preventDefault();openPrivacyModal();">политику
-                                конфиденциальности</a>.</span>
+                        <span>Согласен на обработку персональных данных; с <a href="#privacy"
+                                onclick="event.preventDefault();openPrivacyModal();">политикой
+                                обработки персональных данных</a> ознакомлен.</span>
                     </label>
 
                     <div style="font-size:11.5px; color:var(--muted); text-align:center; margin-top:10px;">Прикрепите
@@ -1206,7 +1208,7 @@
             </div>
 
             <div class="ya-link-wrap">
-                <a href="https://yandex.by/maps/" target="_blank" rel="noopener" class="ya-link">
+                <a href="https://yandex.by/maps/" target="_blank" rel="noopener" class="ya-link" data-contact-yandex-reviews>
                     Все отзывы на Яндекс.Картах <span>→</span>
                 </a>
             </div>
@@ -1433,7 +1435,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Рогожка · вино и кофе</b><span>180 BYN · диван 2,3 м</span></div>
+                    <div class="case-caption" data-case-caption="1"><b>Рогожка · вино и кофе</b><span>180 BYN · диван 2,3 м</span></div>
                 </div>
                 <div class="case">
                     <div class="ba-slider" data-slider style="--pos: 50%;">
@@ -1447,7 +1449,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Флок · моча кота</b><span>230 BYN · диван 2,7 м + нейтрализация</span>
+                    <div class="case-caption" data-case-caption="2"><b>Флок · моча кота</b><span>230 BYN · диван 2,7 м + нейтрализация</span>
                     </div>
                 </div>
                 <div class="case">
@@ -1462,7 +1464,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Велюр · следы собаки</b><span>180 BYN · диван 2 м + удаление
+                    <div class="case-caption" data-case-caption="3"><b>Велюр · следы собаки</b><span>180 BYN · диван 2 м + удаление
                             шерсти</span></div>
                 </div>
                 <div class="case">
@@ -1477,7 +1479,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Велюр · запах квартирантов</b><span>210 BYN · диван 2,7 м +
+                    <div class="case-caption" data-case-caption="4"><b>Велюр · запах квартирантов</b><span>210 BYN · диван 2,7 м +
                             антибактериальная</span></div>
                 </div>
                 <div class="case">
@@ -1492,7 +1494,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Матрас · пылевые клещи</b><span>110 BYN · 160×200, 1 сторона</span>
+                    <div class="case-caption" data-case-caption="5"><b>Матрас · пылевые клещи</b><span>110 BYN · 160×200, 1 сторона</span>
                     </div>
                 </div>
                 <div class="case">
@@ -1507,7 +1509,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Шенилл · жир и кровь</b><span>150 BYN · диван 2 м + сложное
+                    <div class="case-caption" data-case-caption="6"><b>Шенилл · жир и кровь</b><span>150 BYN · диван 2 м + сложное
                             пятно</span></div>
                 </div>
 
@@ -1523,7 +1525,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Рогожка · детские краски и сок</b><span>130 BYN · диван прямой 2
+                    <div class="case-caption" data-case-caption="7"><b>Рогожка · детские краски и сок</b><span>130 BYN · диван прямой 2
                             м</span></div>
                 </div>
                 <div class="case hidden-case">
@@ -1538,7 +1540,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Матрас · следы и отбеливание</b><span>210 BYN · 180×200 (1 сторона) +
+                    <div class="case-caption" data-case-caption="8"><b>Матрас · следы и отбеливание</b><span>210 BYN · 180×200 (1 сторона) +
                             отбеливание + запах</span></div>
                 </div>
                 <div class="case hidden-case">
@@ -1553,7 +1555,7 @@
                         <span class="ba-badge ba-badge--before">ДО</span>
                         <span class="ba-badge ba-badge--after">ПОСЛЕ</span>
                     </div>
-                    <div class="case-caption"><b>Кресло + 4 стула · засаленность</b><span>130 BYN · мягкое кресло + 4
+                    <div class="case-caption" data-case-caption="9"><b>Кресло + 4 стула · засаленность</b><span>130 BYN · мягкое кресло + 4
                             стула</span></div>
                 </div>
             </div>
@@ -1712,12 +1714,12 @@
                         </svg> Не уверены в ткани? Проверим и согласуем до старта.</div>
                     <label class="consent-line">
                         <input type="checkbox" id="finalConsent">
-                        <span>Согласен на обработку персональных данных и принимаю <a href="#privacy"
-                                onclick="event.preventDefault();openPrivacyModal();">политику
-                                конфиденциальности</a>.</span>
+                        <span>Согласен на обработку персональных данных; с <a href="#privacy"
+                                onclick="event.preventDefault();openPrivacyModal();">политикой
+                                обработки персональных данных</a> ознакомлен.</span>
                     </label>
 
-                    <button type="submit" class="btn btn-primary btn-block" style="margin-top:10px;"><svg
+                    <button type="submit" class="btn btn-primary btn-block order-submit" data-order-submit style="margin-top:10px;"><svg
                             class="v-ico v-sm">
                             <use href="#c-send" />
                         </svg> Получить расчёт по фото</button>
@@ -1778,10 +1780,11 @@
                 © Химчистка мебели · УНП XXXXXXX
             </div>
             <div class="footer-links">
-                <a href="#privacy" onclick="event.preventDefault();openPrivacyModal();">Политика обработки персональных
-                    данных</a> ·
+                <a href="privacy.html">Политика обработки персональных данных</a> ·
+                <a href="cookies.html">Политика использования cookie</a> ·
+                <a href="#cookie-settings" onclick="event.preventDefault();openCookieSettings();">Настройки cookie</a> ·
                 <a href="#reviews">Отзывы</a> ·
-                <a href="https://yandex.by/maps/" target="_blank" rel="noopener">Яндекс.Карты</a>
+                <a href="https://yandex.by/maps/" target="_blank" rel="noopener" data-contact-yandex-maps>Яндекс.Карты</a>
             </div>
             <p class="footer-disclaimer">
                 Информация о ценах и услугах на сайте носит справочный характер и не является публичной офертой.
@@ -1872,11 +1875,12 @@
                 </svg> Не уверены в ткани? Проверим и согласуем до старта.</div>
             <label class="consent-line">
                 <input type="checkbox" id="orderConsent">
-                <span>Согласен на обработку персональных данных и принимаю <a href="#privacy"
-                        onclick="event.preventDefault();openPrivacyModal();">политику конфиденциальности</a>.</span>
+                <span>Согласен на обработку персональных данных; с <a href="#privacy"
+                        onclick="event.preventDefault();openPrivacyModal();">политикой обработки персональных
+                        данных</a> ознакомлен.</span>
             </label>
 
-            <button type="button" class="btn btn-primary btn-block" onclick="submitOrderForm()"
+            <button type="button" class="btn btn-primary btn-block order-submit" data-order-submit onclick="submitOrderForm()"
                 style="margin-top:8px;">Оформить заявку</button>
 
             <div class="order-hint">
@@ -1930,8 +1934,9 @@
                 </svg> Не уверены в ткани? Проверим и согласуем до старта.</div>
             <label class="consent-line">
                 <input type="checkbox" id="qoConsent">
-                <span>Согласен на обработку персональных данных и принимаю <a href="#privacy"
-                        onclick="event.preventDefault();openPrivacyModal();">политику конфиденциальности</a>.</span>
+                <span>Согласен на обработку персональных данных; с <a href="#privacy"
+                        onclick="event.preventDefault();openPrivacyModal();">политикой обработки персональных
+                        данных</a> ознакомлен.</span>
             </label>
 
             <div
@@ -1941,15 +1946,15 @@
                 </svg> Куда прислать ответ?
             </div>
             <div class="order-channels">
-                <button type="button" class="channel-btn ch-tg" onclick="submitQuickOrder('telegram')"><svg
+                <button type="button" class="channel-btn ch-tg order-submit" data-order-submit onclick="submitQuickOrder('telegram')"><svg
                         class="v-ico v-sm v-white">
                         <use href="#c-tg" />
                     </svg> Telegram</button>
-                <button type="button" class="channel-btn ch-vb" onclick="submitQuickOrder('viber')"><svg
+                <button type="button" class="channel-btn ch-vb order-submit" data-order-submit onclick="submitQuickOrder('viber')"><svg
                         class="v-ico v-sm v-white">
                         <use href="#c-vb" />
                     </svg> Viber</button>
-                <button type="button" class="channel-btn ch-call" onclick="submitQuickOrder('call')"><svg
+                <button type="button" class="channel-btn ch-call order-submit" data-order-submit onclick="submitQuickOrder('call')"><svg
                         class="v-ico v-sm v-white">
                         <use href="#c-phone" />
                     </svg> Позвонить</button>
@@ -1959,29 +1964,37 @@
         </div>
     </div>
 
-    <!-- МОДАЛ ПОЛИТИКИ КОНФИДЕНЦИАЛЬНОСТИ -->
+    <!-- КРАТКАЯ ИНФОРМАЦИЯ ПЕРЕД СОГЛАСИЕМ -->
     <div class="modal" id="privacyModal">
-        <div class="modal-content">
+        <div class="modal-content privacy-summary">
             <button type="button" class="modal-close" onclick="closePrivacyModal()" aria-label="Закрыть">×</button>
             <h3><svg class="v-ico v-md">
                     <use href="#c-lock" />
-                </svg> Политика обработки персональных данных</h3>
-            <div style="font-size:13px;color:var(--ink-soft);line-height:1.55;">
-                <p style="margin-bottom:10px;">Оставляя заявку на сайте, вы даёте согласие на обработку указанных вами
-                    контактных данных (имя, номер телефона, прикреплённые фото мебели) исключительно с целью расчёта
-                    стоимости, консультации и организации выезда мастера в Минске и Минском районе.</p>
-                <p style="margin-bottom:10px;">Мы не передаём ваши данные третьим лицам и не используем их для рекламных
-                    рассылок без вашего отдельного согласия.</p>
-                <p>Вы можете в любой момент отозвать согласие или запросить удаление данных по телефону или в
-                    мессенджере, указанным в контактах сайта.</p>
+                </svg> Согласие на обработку данных</h3>
+            <div class="privacy-summary-text">
+                <p><b>Оператор:</b> [указать ФИО ИП или наименование организации], адрес: [указать адрес], УНП:
+                    [указать УНП].</p>
+                <p><b>Цели:</b> расчёт стоимости, обработка заявки, консультация, связь с вами и организация оказания
+                    услуг.</p>
+                <p><b>Данные:</b> имя (если указано), телефон, выбранный канал связи, комментарий, параметры заказа и
+                    загруженные фото.</p>
+                <p><b>Действия и срок:</b> сбор, запись, хранение, использование, передача уполномоченным лицам,
+                    удаление — до достижения целей обработки или отзыва согласия, если законодательство не требует
+                    хранить данные дольше.</p>
+                <p>Уведомление о заявке передаётся администраторам через Telegram; при выбранном канале связи данные
+                    могут обрабатываться соответствующим мессенджером, включая трансграничную передачу.</p>
+                <p>Согласие можно отозвать без неблагоприятных последствий, но тогда мы не сможем обработать заявку.
+                    Порядок реализации прав указан в полной Политике.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-block" onclick="closePrivacyModal()"
-                style="margin-top:16px;">Понятно</button>
+            <a class="btn btn-outline btn-block" href="privacy.html" target="_blank" rel="noopener">Открыть полную
+                Политику</a>
+            <button type="button" class="btn btn-primary btn-block" onclick="closePrivacyModal()">Понятно</button>
         </div>
     </div>
 
     <div class="toast" id="toast"></div>
 
+    <script src="cookie-consent.js"></script>
     <script src="scripts.js"></script>
 
 </body>

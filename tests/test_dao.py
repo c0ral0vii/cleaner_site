@@ -11,6 +11,7 @@ from src.backend.dao import (
     SiteImageDAO,
     UnitOfWork,
 )
+from src.db.models import Order
 
 
 async def test_unit_of_work_exposes_dao_for_every_model() -> None:
@@ -62,3 +63,24 @@ async def test_unit_of_work_exposes_dao_for_every_model() -> None:
     session.flush.assert_awaited_once()
     session.commit.assert_awaited_once()
     session.close.assert_awaited_once()
+
+
+async def test_order_dao_finds_order_by_idempotency_key() -> None:
+    order = Order(
+        id=42,
+        idempotency_key="request-1234567890",
+        source="calculator",
+        reply_channel="call",
+        phone="+375291234567",
+        summary="Тестовая заявка",
+        consent=True,
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=order)
+
+    result = await OrderDAO(session).get_by_idempotency_key(
+        "request-1234567890"
+    )
+
+    assert result is order
+    session.scalar.assert_awaited_once()

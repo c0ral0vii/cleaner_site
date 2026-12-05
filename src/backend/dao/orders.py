@@ -17,6 +17,11 @@ class OrderDAO(BaseDAO[Order]):
         await self._session.flush()
         return order
 
+    async def get_by_idempotency_key(self, key: str) -> Order | None:
+        return await self._session.scalar(
+            select(Order).where(Order.idempotency_key == key)
+        )
+
     async def list_recent(self, limit: int = 15) -> list[Order]:
         result = await self._session.scalars(
             select(Order).order_by(Order.id.desc()).limit(limit)

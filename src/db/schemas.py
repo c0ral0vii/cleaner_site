@@ -78,7 +78,10 @@ class SiteImageRead(BaseModel):
     key: str
     title: str
     group: str
+    media_type: str
     alt: str
+    caption_title: str
+    caption_text: str
     mobile_url: str
     mobile_width: int
     tablet_url: str
@@ -97,6 +100,8 @@ class SiteContactsRead(BaseModel):
     telegram_url: str
     instagram_url: str
     instagram_username: str
+    yandex_maps_url: str
+    yandex_reviews_url: str
     version: int
 
 

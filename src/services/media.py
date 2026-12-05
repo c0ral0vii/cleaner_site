@@ -23,6 +23,8 @@ CONTENT_EXTENSIONS = {
     "video/mp4": ".mp4",
 }
 RESPONSIVE_WIDTHS = {"mobile": 480, "tablet": 768, "desktop": 1200}
+CASE_IMAGE_KEY = re.compile(r"^case_(\d+)_(before|after)$")
+CASE_CAPTION_LIMITS = {"caption_title": 120, "caption_text": 240}
 
 
 class MediaValidationError(ValueError):
@@ -123,6 +125,20 @@ async def save_responsive_image(data: bytes, key: str) -> dict[str, str]:
     return await asyncio.to_thread(_save_responsive_sync, data, key)
 
 
+def _save_site_video_sync(data: bytes, key: str) -> str:
+    _validate_media_sync(data, "video/mp4")
+    safe_key = _safe_key(key)
+    output_dir = settings.media_dir / "site"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"{safe_key}-{uuid.uuid4().hex[:12]}.mp4"
+    (output_dir / filename).write_bytes(data)
+    return f"/media/site/{filename}"
+
+
+async def save_site_video(data: bytes, key: str) -> str:
+    return await asyncio.to_thread(_save_site_video_sync, data, key)
+
+
 def _resolve_local_media_sync(url: str) -> Path | None:
     if url.startswith("/media/"):
         root = settings.media_dir.resolve()
@@ -177,6 +193,52 @@ async def get_site_image(image_id: int) -> SiteImage | None:
         return await unit_of_work.site_images.get(image_id)
 
 
+async def save_site_image_caption(
+    *, image_id: int, field: str, raw_value: str, admin_id: int
+) -> SiteImage:
+    if field not in CASE_CAPTION_LIMITS:
+        raise KeyError("Неизвестное поле подписи")
+    value = " ".join(raw_value.split())
+    if not value:
+        raise ValueError("Текст не может быть пустым")
+    if len(value) > CASE_CAPTION_LIMITS[field]:
+        raise ValueError(
+            f"Текст слишком длинный — максимум {CASE_CAPTION_LIMITS[field]} символов"
+        )
+
+    async with UnitOfWork() as unit_of_work:
+        image = await unit_of_work.site_images.get(image_id)
+        if image is None:
+            raise LookupError("Слот изображения не найден")
+        match = CASE_IMAGE_KEY.fullmatch(image.key)
+        if match is None:
+            raise ValueError("Подписи доступны только для фотографий «до/после»")
+
+        pair_keys = (
+            f"case_{match.group(1)}_before",
+            f"case_{match.group(1)}_after",
+        )
+        pair = []
+        for key in pair_keys:
+            item = await unit_of_work.site_images.get_by_key(key)
+            if item is not None:
+                pair.append(item)
+
+        before = {field: getattr(image, field)}
+        for item in pair:
+            unit_of_work.site_images.update_caption(item, field, value)
+        unit_of_work.admin_audit_logs.create(
+            admin_id=admin_id,
+            action="site_image.caption.update",
+            entity_type="site_image",
+            entity_id=f"case_{match.group(1)}",
+            before_data=before,
+            after_data={field: value},
+        )
+        await unit_of_work.commit()
+        return image
+
+
 async def replace_site_image(
     *, image_id: int, data: bytes, admin_id: int
 ) -> tuple[str, list[Path]]:
@@ -212,8 +274,43 @@ async def replace_site_image(
 
         old_paths: list[Path] = []
         for url in before.values():
-            if isinstance(url, str) and url.startswith("/media/site/"):
+            if url.startswith("/media/site/"):
                 path = await resolve_local_media(url)
                 if path is not None:
                     old_paths.append(path)
         return image.title, old_paths
+
+
+async def replace_site_video(
+    *, media_id: int, data: bytes, admin_id: int
+) -> tuple[str, list[Path]]:
+    async with UnitOfWork() as unit_of_work:
+        video = await unit_of_work.site_images.get(media_id)
+        if video is None or video.media_type != "video":
+            raise LookupError("Слот видео не найден")
+
+        before = {"url": video.desktop_url}
+        url = await save_site_video(data, video.key)
+        unit_of_work.site_images.update_video(video, url)
+        unit_of_work.admin_audit_logs.create(
+            admin_id=admin_id,
+            action="site_video.update",
+            entity_type="site_image",
+            entity_id=video.key,
+            before_data=before,
+            after_data={"url": url},
+        )
+        try:
+            await unit_of_work.commit()
+        except Exception:
+            await delete_media_files(
+                [settings.media_dir / url.removeprefix("/media/")]
+            )
+            raise
+
+        old_paths: list[Path] = []
+        if before["url"].startswith("/media/site/"):
+            old_path = await resolve_local_media(before["url"])
+            if old_path is not None:
+                old_paths.append(old_path)
+        return video.title, old_paths

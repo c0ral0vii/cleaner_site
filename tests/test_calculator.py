@@ -19,6 +19,15 @@ def calculator_config() -> dict:
         "pillow_sizes": [],
         "extras": {},
         "standalone_services": [],
+        "quick_sets": [
+            {
+                "id": "cat_sofa",
+                "name": "Кот пометил диван",
+                "subtitle": "Прямой 2 м + запах",
+                "icon": "🐱",
+                "price": 160,
+            }
+        ],
         "fabrics": [],
     }
 
@@ -34,6 +43,18 @@ def test_update_calculator_item_keeps_original_config_unchanged() -> None:
     assert updated["chair_kinds"][0]["price"] == 75.5
     assert before["value"] == 50
     assert after["value"] == 75.5
+
+
+def test_update_quick_set_visible_fields() -> None:
+    config = calculator_config()
+
+    updated, _, after = update_calculator_item(
+        config, "quick|cat_sofa", "subtitle", "  Диван 2,3 м   + запах  "
+    )
+
+    assert config["quick_sets"][0]["subtitle"] == "Прямой 2 м + запах"
+    assert updated["quick_sets"][0]["subtitle"] == "Диван 2,3 м + запах"
+    assert after["subtitle"] == "Диван 2,3 м + запах"
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "not-a-number"])

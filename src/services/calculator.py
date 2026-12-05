@@ -17,6 +17,7 @@ class CalculatorGroup:
 
 
 GROUPS = (
+    CalculatorGroup("quick_sets", "Быстрые наборы"),
     CalculatorGroup("sofa", "Диваны"),
     CalculatorGroup("chair", "Кресла"),
     CalculatorGroup("stool", "Стулья"),
@@ -45,6 +46,20 @@ def _find(items: list[dict[str, Any]], item_id: str) -> dict[str, Any]:
 
 
 def list_editable_items(config: dict[str, Any], group: str) -> list[dict[str, Any]]:
+    if group == "quick_sets":
+        return [
+            {
+                "code": f"quick|{item['id']}",
+                "name": item["name"],
+                "value": item["price"],
+                "unit": "BYN",
+                "subtitle": item.get("subtitle", ""),
+                "icon": item.get("icon", "⚡"),
+                "can_rename": True,
+            }
+            for item in config.get("quick_sets", [])
+        ]
+
     if group == "sofa":
         result: list[dict[str, Any]] = []
         for sofa_type in config["sofa_types"]:
@@ -95,6 +110,7 @@ def list_editable_items(config: dict[str, Any], group: str) -> list[dict[str, An
                     "name": item["name"],
                     "value": item["price"],
                     "unit": item.get("price_suffix", "BYN"),
+                    "prefix": item.get("price_prefix", ""),
                     "can_rename": True,
                 }
             )
@@ -162,6 +178,8 @@ def update_calculator_item(
             _find(updated["standalone_services"], parts[1])["price"] = value
         elif parts[0] == "fabric":
             _find(updated["fabrics"], parts[1])["coef"] = value
+        elif parts[0] == "quick":
+            _find(updated["quick_sets"], parts[1])["price"] = value
         elif parts[0] == "setting" and parts[1] == "minimum_order":
             updated["minimum_order"] = value
         else:
@@ -178,10 +196,18 @@ def update_calculator_item(
             _find(updated["standalone_services"], parts[1])["name"] = name
         elif parts[0] == "fabric":
             _find(updated["fabrics"], parts[1])["name"] = name
+        elif parts[0] == "quick":
+            _find(updated["quick_sets"], parts[1])["name"] = name
         else:
             raise ValueError(
                 "Название этой позиции изменяется через структуру калькулятора"
             )
+    elif field in {"subtitle", "icon"} and parts[0] == "quick":
+        value = " ".join(raw_value.split())
+        limit = 100 if field == "subtitle" else 8
+        if not 1 <= len(value) <= limit:
+            raise ValueError(f"Текст должен содержать от 1 до {limit} символов")
+        _find(updated["quick_sets"], parts[1])[field] = value
     else:
         raise ValueError("Неизвестное поле")
 
@@ -253,6 +279,8 @@ def calculator_group_for_code(code: str) -> str:
         return "sofa"
     if parts[0] == "setting":
         return "settings"
+    if parts[0] == "quick":
+        return "quick_sets"
     raise KeyError(code)
 
 
@@ -278,7 +306,17 @@ async def create_calculator_item(
             raise LookupError("Конфигурация не найдена")
         updated = deepcopy(settings.config)
 
-        if group in SIMPLE_GROUPS:
+        if group == "quick_sets":
+            item = {
+                "id": item_id,
+                "name": clean_name,
+                "subtitle": "Быстрый набор",
+                "icon": "⚡",
+                "price": value,
+            }
+            updated.setdefault("quick_sets", []).append(item)
+            code = f"quick|{item_id}"
+        elif group in SIMPLE_GROUPS:
             item = {"id": item_id, "name": clean_name, "price": value}
             updated[SIMPLE_GROUPS[group]].append(item)
             code = f"item|{SIMPLE_GROUPS[group]}|{item_id}"
@@ -339,9 +377,11 @@ async def delete_calculator_item(*, admin_id: int, code: str) -> bool:
             items = updated["standalone_services"]
         elif parts[0] == "fabric":
             items = updated["fabrics"]
+        elif parts[0] == "quick":
+            items = updated["quick_sets"]
         else:
             raise ValueError("Системную позицию нельзя удалить")
-        if len(items) <= 1:
+        if parts[0] != "quick" and len(items) <= 1:
             raise ValueError("В разделе должна остаться хотя бы одна позиция")
         item_id = parts[-1]
         original_length = len(items)

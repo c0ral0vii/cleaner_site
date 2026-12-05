@@ -7,11 +7,13 @@ from fastapi import (
     BackgroundTasks,
     File,
     Form,
+    Header,
     HTTPException,
     UploadFile,
     status,
 )
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from src.backend.dao import UnitOfWork
 from src.config import settings
@@ -30,6 +32,13 @@ async def create_order(
     background_tasks: BackgroundTasks,
     payload: str = Form(...),
     files: list[UploadFile] = File(default_factory=list),
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+        min_length=16,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9._:-]+$",
+    ),
 ) -> OrderCreated:
     if len(files) > 10:
         raise HTTPException(
@@ -46,7 +55,20 @@ async def create_order(
     saved_paths: list[Path] = []
     try:
         async with UnitOfWork() as unit_of_work:
-            order = await unit_of_work.orders.create(order_payload.model_dump())
+            if idempotency_key is not None:
+                existing = await unit_of_work.orders.get_by_idempotency_key(
+                    idempotency_key
+                )
+                if existing is not None:
+                    return OrderCreated(
+                        id=existing.id,
+                        status=existing.status,
+                        created_at=existing.created_at,
+                    )
+
+            order_values = order_payload.model_dump()
+            order_values["idempotency_key"] = idempotency_key
+            order = await unit_of_work.orders.create(order_values)
             for upload in files:
                 storage_path, size, original_name = await save_order_upload(
                     upload, order.id
@@ -66,6 +88,20 @@ async def create_order(
     except MediaValidationError as exc:
         await delete_media_files(saved_paths)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IntegrityError:
+        await delete_media_files(saved_paths)
+        if idempotency_key is not None:
+            async with UnitOfWork() as unit_of_work:
+                existing = await unit_of_work.orders.get_by_idempotency_key(
+                    idempotency_key
+                )
+                if existing is not None:
+                    return OrderCreated(
+                        id=existing.id,
+                        status=existing.status,
+                        created_at=existing.created_at,
+                    )
+        raise
     except Exception:
         await delete_media_files(saved_paths)
         raise

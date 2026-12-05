@@ -11,6 +11,8 @@ CONTACT_FIELDS = {
     "phone": "Телефон",
     "telegram_username": "Telegram",
     "instagram_url": "Instagram",
+    "yandex_maps_url": "Адрес в Яндекс Картах",
+    "yandex_reviews_url": "Отзывы в Яндекс Картах",
 }
 
 
@@ -55,6 +57,28 @@ def _normalize_instagram(value: str) -> str:
     return f"https://www.instagram.com/{username}"
 
 
+def _normalize_yandex_maps(value: str) -> str:
+    raw_value = value.strip()
+    if "://" not in raw_value:
+        raw_value = f"https://{raw_value}"
+    parsed = urlparse(raw_value)
+    hostname = (parsed.hostname or "").lower()
+    is_yandex = (
+        hostname == "yandex.com"
+        or hostname.startswith("yandex.")
+        or hostname.startswith("www.yandex.")
+    )
+    if (
+        parsed.scheme != "https"
+        or not is_yandex
+        or not parsed.path.startswith("/maps")
+    ):
+        raise ValueError(
+            "Введите HTTPS-ссылку на объект в Яндекс Картах"
+        )
+    return raw_value
+
+
 def normalize_contact(field: str, value: str) -> str:
     if field == "phone":
         return _normalize_phone(value)
@@ -62,6 +86,8 @@ def normalize_contact(field: str, value: str) -> str:
         return _normalize_telegram(value)
     if field == "instagram_url":
         return _normalize_instagram(value)
+    if field in {"yandex_maps_url", "yandex_reviews_url"}:
+        return _normalize_yandex_maps(value)
     raise KeyError(field)
 
 
@@ -87,6 +113,8 @@ def contacts_to_dict(contacts: SiteContacts) -> dict[str, Any]:
         "telegram_url": f"https://t.me/{contacts.telegram_username}",
         "instagram_url": contacts.instagram_url,
         "instagram_username": instagram_username,
+        "yandex_maps_url": contacts.yandex_maps_url,
+        "yandex_reviews_url": contacts.yandex_reviews_url,
         "version": contacts.version,
     }
 

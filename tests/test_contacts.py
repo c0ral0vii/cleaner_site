@@ -12,6 +12,10 @@ def test_normalize_site_contacts() -> None:
         "instagram_url",
         "https://www.instagram.com/himchistkadivana_minsk/",
     ) == "https://www.instagram.com/himchistkadivana_minsk"
+    assert normalize_contact(
+        "yandex_maps_url",
+        "https://yandex.by/maps/org/example/123/",
+    ) == "https://yandex.by/maps/org/example/123/"
     assert format_phone("+375291730180") == "+375 (29) 173-01-80"
 
 
@@ -21,6 +25,7 @@ def test_normalize_site_contacts() -> None:
         ("phone", "+375 29 123"),
         ("telegram_username", "bad username"),
         ("instagram_url", "https://example.com/account"),
+        ("yandex_reviews_url", "https://example.com/reviews"),
     ],
 )
 def test_reject_invalid_site_contacts(field: str, value: str) -> None:

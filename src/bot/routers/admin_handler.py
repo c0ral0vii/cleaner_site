@@ -17,7 +17,7 @@ from aiogram.types import CallbackQuery, FSInputFile, InlineKeyboardButton, Mess
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from src.backend.dao import UnitOfWork
-from src.bot.notifier import contact_keyboard
+from src.bot.notifier import CHANNEL_LABELS, contact_keyboard
 from src.db.models import Order, SiteImage
 from src.services.calculator import (
     GROUPS,
@@ -42,7 +42,9 @@ from src.services.media import (
     get_site_image,
     get_site_images,
     replace_site_image,
+    replace_site_video,
     resolve_local_media,
+    save_site_image_caption,
 )
 from src.services.orders import ORDER_STATUSES, change_order_status, delete_order
 
@@ -56,12 +58,35 @@ ORDER_FILTERS = {
     "completed": "Выполнены",
     "cancelled": "Отменены",
 }
+CALCULATOR_GROUP_ICONS = {
+    "quick_sets": "⚡",
+    "sofa": "🛋",
+    "chair": "🪑",
+    "stool": "🪑",
+    "pouf": "🟠",
+    "mattress": "🛏",
+    "pillow": "💤",
+    "extras": "✨",
+    "fabrics": "🧵",
+    "settings": "⚙️",
+}
+EXTRA_CATEGORY_ICONS = {
+    "sofa": "🛋",
+    "chair": "🪑",
+    "stool": "🪑",
+    "pouf": "🟠",
+    "mattress": "🛏",
+    "pillow": "💤",
+}
 
 
 class AdminState(StatesGroup):
     waiting_calculator_value = State()
     waiting_calculator_name = State()
+    waiting_quick_set_field = State()
     waiting_image = State()
+    waiting_image_caption = State()
+    waiting_video = State()
     waiting_contact_value = State()
     waiting_calculator_create_name = State()
     waiting_calculator_create_value = State()
@@ -230,6 +255,14 @@ def contacts_keyboard() -> Any:
         text="📷 Изменить Instagram",
         callback_data="contact:instagram_url",
     )
+    builder.button(
+        text="📍 Изменить Яндекс Карты",
+        callback_data="contact:yandex_maps_url",
+    )
+    builder.button(
+        text="⭐ Изменить ссылку на отзывы",
+        callback_data="contact:yandex_reviews_url",
+    )
     builder.button(text="← Меню", callback_data="menu:main")
     builder.adjust(1)
     return builder.as_markup()
@@ -241,7 +274,9 @@ def _contacts_text(values: dict[str, Any], *, saved: str | None = None) -> str:
         f"{prefix}<b>Контакты сайта</b>\n\n"
         f"Телефон: <code>{html.escape(values['phone_display'])}</code>\n"
         f"Telegram: <code>@{html.escape(values['telegram_username'])}</code>\n"
-        f"Instagram: <code>@{html.escape(values['instagram_username'])}</code>"
+        f"Instagram: <code>@{html.escape(values['instagram_username'])}</code>\n"
+        f"Яндекс Карты: <code>{html.escape(values['yandex_maps_url'])}</code>\n"
+        f"Яндекс Отзывы: <code>{html.escape(values['yandex_reviews_url'])}</code>"
     )
 
 
@@ -432,7 +467,9 @@ def _order_keyboard(
     order: Order, *, current_filter: str, page: int
 ) -> Any:
     builder = InlineKeyboardBuilder(
-        markup=contact_keyboard(order.phone).inline_keyboard
+        markup=contact_keyboard(
+            order.phone, preferred_channel=order.reply_channel
+        ).inline_keyboard
     )
     status_buttons = []
     for status, (icon, title) in ORDER_STATUSES.items():
@@ -481,7 +518,7 @@ async def _show_order(
         f"<i>{_order_time(order.created_at)}</i>",
         "",
         f"📞 <code>{html.escape(order.phone)}</code>",
-        f"Канал: {html.escape(order.reply_channel)}",
+        f"💬 Как ответить: <b>{html.escape(CHANNEL_LABELS.get(order.reply_channel, order.reply_channel))}</b>",
         f"Источник: {html.escape(order.source)}",
         f"Вложений: {len(order.attachments)}",
     ]
@@ -585,9 +622,13 @@ AUDIT_ACTIONS = {
     "order.delete": "Удаление заявки",
     "calculator.value.update": "Цена",
     "calculator.name.update": "Название",
+    "calculator.subtitle.update": "Пояснение быстрого набора",
+    "calculator.icon.update": "Значок быстрого набора",
     "calculator.item.create": "Новая позиция",
     "calculator.item.delete": "Удаление позиции",
     "site_image.update": "Изображение",
+    "site_image.caption.update": "Подпись работы",
+    "site_video.update": "Видео",
     "site_contacts.phone.update": "Телефон сайта",
     "site_contacts.telegram_username.update": "Telegram сайта",
     "site_contacts.instagram_url.update": "Instagram сайта",
@@ -691,7 +732,10 @@ async def audit_history(callback: CallbackQuery) -> None:
 def calculator_groups_keyboard() -> Any:
     builder = InlineKeyboardBuilder()
     for group in GROUPS:
-        builder.button(text=group.title, callback_data=f"cg:{group.code}:0")
+        builder.button(
+            text=f"{CALCULATOR_GROUP_ICONS[group.code]} {group.title}",
+            callback_data=f"cg:{group.code}:0",
+        )
     builder.button(text="← Меню", callback_data="menu:main")
     builder.adjust(2, 2, 2, 2, 1, 1)
     return builder.as_markup()
@@ -708,58 +752,186 @@ async def calculator_menu(callback: CallbackQuery, state: FSMContext) -> None:
     )
 
 
+def _format_number(value: Any) -> str:
+    return str(value).replace(".", ",")
+
+
+def _calculator_item_value(item: dict[str, Any]) -> str:
+    value = _format_number(item["value"])
+    if item["unit"] in {"коэффициент", "коэф."}:
+        return f"×{value}"
+    prefix = f"{item.get('prefix')} " if item.get("prefix") else ""
+    return f"{prefix}{value} {item['unit']}"
+
+
+def _calculator_item_label(group: str, item: dict[str, Any]) -> str:
+    name = item["name"]
+    icon = "•"
+    base_group = group.split("~", 1)[0]
+    if base_group == "quick_sets":
+        icon = item.get("icon", "⚡")
+    elif base_group == "extras":
+        code_parts = item["code"].split("|")
+        if code_parts[0] == "extra":
+            icon = EXTRA_CATEGORY_ICONS.get(code_parts[1], "✨")
+            if " · " in name:
+                category, detail = name.split(" · ", 1)
+                name = f"{category}: {detail}"
+        else:
+            icon = "🧰"
+    elif base_group == "fabrics":
+        icon = "🧵"
+    elif base_group == "settings":
+        icon = "⚙️"
+    return f"{icon} {name}  ·  {_calculator_item_value(item)}"
+
+
+def _add_item_label(group: str) -> str:
+    base_group = group.split("~", 1)[0]
+    if base_group == "extras":
+        return "＋ Добавить услугу"
+    if base_group == "fabrics":
+        return "＋ Добавить тип ткани"
+    if base_group == "quick_sets":
+        return "＋ Добавить быстрый набор"
+    return "＋ Добавить позицию"
+
+
 def _items_keyboard(group: str, items: list[dict[str, Any]], page: int) -> Any:
     builder = InlineKeyboardBuilder()
     pages = max(1, math.ceil(len(items) / PAGE_SIZE))
     page = max(0, min(page, pages - 1))
-    can_create = group in SIMPLE_GROUPS or group in {"extras", "fabrics"}
+    base_group = group.split("~", 1)[0]
+    can_create = base_group in SIMPLE_GROUPS or base_group in {
+        "quick_sets",
+        "extras",
+        "fabrics",
+    }
     for item in items[page * PAGE_SIZE : (page + 1) * PAGE_SIZE]:
         builder.row(
             InlineKeyboardButton(
-                text=f"{item['name']} — {item['value']} {item['unit']}",
+                text=_calculator_item_label(group, item),
                 callback_data=f"ci:{group}:{page}:{item['code']}",
             )
         )
     if can_create:
         builder.row(
             InlineKeyboardButton(
-                text="＋ Добавить позицию", callback_data=f"ca:{group}"
+                text=_add_item_label(group), callback_data=f"ca:{group}"
             )
         )
-    builder.row(
-        InlineKeyboardButton(
-            text="‹",
-            callback_data=f"cg:{group}:{page - 1}" if page > 0 else "noop",
-        ),
-        InlineKeyboardButton(text=f"{page + 1}/{pages}", callback_data="noop"),
-        InlineKeyboardButton(
-            text="›",
-            callback_data=(
-                f"cg:{group}:{page + 1}" if page + 1 < pages else "noop"
+    if pages > 1:
+        pagination = []
+        if page > 0:
+            pagination.append(
+                InlineKeyboardButton(
+                    text="‹ Назад", callback_data=f"cg:{group}:{page - 1}"
+                )
+            )
+        pagination.append(
+            InlineKeyboardButton(
+                text=f"Стр. {page + 1} из {pages}", callback_data="noop"
+            )
+        )
+        if page + 1 < pages:
+            pagination.append(
+                InlineKeyboardButton(
+                    text="Далее ›", callback_data=f"cg:{group}:{page + 1}"
+                )
+            )
+        builder.row(*pagination)
+    if group.startswith("extras~"):
+        builder.row(
+            InlineKeyboardButton(
+                text="← К видам мебели", callback_data="cg:extras:0"
+            )
+        )
+    else:
+        builder.row(
+            InlineKeyboardButton(
+                text="← Разделы", callback_data="menu:calculator"
+            )
+        )
+    return builder.as_markup()
+
+
+def _extra_category_items(
+    items: list[dict[str, Any]], category: str
+) -> list[dict[str, Any]]:
+    prefix = "service|" if category == "service" else f"extra|{category}|"
+    return [item for item in items if item["code"].startswith(prefix)]
+
+
+def _extras_categories_keyboard(
+    items: list[dict[str, Any]], tabs: list[dict[str, Any]]
+) -> Any:
+    builder = InlineKeyboardBuilder()
+    for tab in tabs:
+        category = tab["id"]
+        count = len(_extra_category_items(items, category))
+        builder.button(
+            text=(
+                f"{EXTRA_CATEGORY_ICONS.get(category, '✨')} "
+                f"{tab['name']} · {count}"
             ),
-        ),
+            callback_data=f"cg:extras~{category}:0",
+        )
+    service_count = len(_extra_category_items(items, "service"))
+    builder.button(
+        text=f"🧰 Отдельные услуги · {service_count}",
+        callback_data="cg:extras~service:0",
     )
-    builder.row(
-        InlineKeyboardButton(text="← Разделы", callback_data="menu:calculator")
-    )
+    builder.button(text="← Разделы", callback_data="menu:calculator")
+    builder.adjust(2, 2, 2, 1, 1)
     return builder.as_markup()
 
 
 @router.callback_query(F.data.startswith("cg:"))
 async def calculator_group(callback: CallbackQuery) -> None:
     _, group, raw_page = callback.data.split(":", 2)
+    base_group, _, extra_category = group.partition("~")
     try:
-        items = await get_calculator_group_items(group)
+        items = await get_calculator_group_items(base_group)
     except KeyError:
         await callback.answer("Раздел не найден", show_alert=True)
         return
     if items is None:
         await callback.answer("Конфигурация не найдена", show_alert=True)
         return
-    title = next((item.title for item in GROUPS if item.code == group), group)
+    if base_group == "extras" and not extra_category:
+        settings = await get_calculator_settings()
+        if settings is None:
+            await callback.answer("Конфигурация не найдена", show_alert=True)
+            return
+        await callback.answer()
+        await callback.message.edit_text(
+            "<b>✨ Дополнительные услуги</b>\n"
+            "Выберите, для какой мебели изменить услуги.",
+            reply_markup=_extras_categories_keyboard(
+                items, settings.config["tabs"]
+            ),
+            parse_mode=ParseMode.HTML,
+        )
+        return
+    if base_group == "extras":
+        items = _extra_category_items(items, extra_category)
+        if extra_category == "service":
+            title = "Отдельные услуги"
+        else:
+            settings = await get_calculator_settings()
+            tabs = settings.config["tabs"] if settings else []
+            title = next(
+                (tab["name"] for tab in tabs if tab["id"] == extra_category),
+                extra_category,
+            )
+    else:
+        title = next(
+            (item.title for item in GROUPS if item.code == base_group), group
+        )
     await callback.answer()
     await callback.message.edit_text(
-        f"<b>{html.escape(title)}</b>\nВыберите позицию:",
+        f"<b>{CALCULATOR_GROUP_ICONS.get(base_group, '')} {html.escape(title)}</b>\n"
+        "Нажмите на позицию, чтобы изменить её.",
         reply_markup=_items_keyboard(group, items, int(raw_page)),
         parse_mode=ParseMode.HTML,
     )
@@ -782,9 +954,32 @@ def _calculator_item_keyboard(
             text="🗑 Удалить",
             callback_data=f"cd:{group}:{page}:{item['code']}",
         )
+    if item["code"].startswith("quick|"):
+        builder.button(
+            text="Изменить пояснение",
+            callback_data=f"cq:{group}:{page}:subtitle:{item['code']}",
+        )
+        builder.button(
+            text="Изменить значок",
+            callback_data=f"cq:{group}:{page}:icon:{item['code']}",
+        )
     builder.button(text="← К списку", callback_data=f"cg:{group}:{page}")
     builder.adjust(1)
     return builder.as_markup()
+
+
+def _calculator_item_text(item: dict[str, Any]) -> str:
+    details = ""
+    if item["code"].startswith("quick|"):
+        details = (
+            f"\nПояснение: {html.escape(item.get('subtitle', '')) or 'не задано'}"
+            f"\nЗначок: {html.escape(item.get('icon', '⚡'))}"
+        )
+    return (
+        f"<b>{html.escape(item['name'])}</b>\n"
+        f"Текущее значение: <b>{html.escape(_calculator_item_value(item))}</b>"
+        f"{details}"
+    )
 
 
 @router.callback_query(F.data.startswith("ci:"))
@@ -802,7 +997,7 @@ async def calculator_item(callback: CallbackQuery) -> None:
         return
     await callback.answer()
     await callback.message.edit_text(
-        f"<b>{html.escape(item['name'])}</b>\nТекущее значение: <b>{item['value']} {item['unit']}</b>",
+        _calculator_item_text(item),
         reply_markup=_calculator_item_keyboard(
             item, group=group, page=int(raw_page)
         ),
@@ -826,13 +1021,46 @@ async def request_calculator_change(callback: CallbackQuery, state: FSMContext) 
         calculator_page=int(raw_page),
     )
     await callback.answer()
-    prompt = (
-        "Отправьте новое название." if is_name else "Отправьте новое числовое значение."
-    )
+    prompt = "Отправьте новое название."
+    if not is_name:
+        item = await get_calculator_item(code)
+        value_name = (
+            "коэффициент, например 1,2"
+            if item and item["unit"] in {"коэффициент", "коэф."}
+            else "цену в BYN"
+        )
+        prompt = f"Отправьте новую {value_name}."
     prompt_message = await callback.message.answer(
         f"{prompt}\nДля отмены: /cancel"
     )
     await _remember_input_prompt(callback, state, prompt_message)
+
+
+@router.callback_query(F.data.startswith("cq:"))
+async def request_quick_set_change(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    _, group, raw_page, field, code = callback.data.split(":", 4)
+    item = await get_calculator_item(code)
+    if item is None or not code.startswith("quick|") or field not in {
+        "subtitle",
+        "icon",
+    }:
+        await callback.answer("Быстрый набор не найден", show_alert=True)
+        return
+    await state.set_state(AdminState.waiting_quick_set_field)
+    await state.update_data(
+        calculator_code=code,
+        calculator_field=field,
+        calculator_group=group,
+        calculator_page=int(raw_page),
+    )
+    label = "пояснение под названием" if field == "subtitle" else "значок (эмодзи)"
+    prompt = await callback.message.answer(
+        f"Отправьте новое {label}.\nДля отмены: /cancel"
+    )
+    await callback.answer()
+    await _remember_input_prompt(callback, state, prompt)
 
 
 async def _start_calculator_create(
@@ -858,9 +1086,20 @@ async def request_calculator_create(
     callback: CallbackQuery, state: FSMContext
 ) -> None:
     group = callback.data.split(":", 1)[1]
+    base_group, _, extra_category = group.partition("~")
     await callback.answer()
-    if group != "extras":
-        await _start_calculator_create(callback, state, group=group)
+    if base_group != "extras":
+        await _start_calculator_create(callback, state, group=base_group)
+        await state.update_data(calculator_return_group=group)
+        return
+    if extra_category:
+        await _start_calculator_create(
+            callback,
+            state,
+            group="extras",
+            extra_category=extra_category,
+        )
+        await state.update_data(calculator_return_group=group)
         return
     settings = await get_calculator_settings()
     if settings is None:
@@ -871,12 +1110,16 @@ async def request_calculator_create(
         builder.button(
             text=tab["name"], callback_data=f"cae:{tab['id']}"
         )
-    builder.button(text="Отдельная услуга", callback_data="cae:service")
+    builder.button(
+        text="🧰 Отдельная услуга · цена BYN",
+        callback_data="cae:service",
+    )
     builder.button(text="Отмена", callback_data="cg:extras:0")
     builder.adjust(2, 2, 2, 1)
     await callback.message.edit_text(
         "<b>Новая дополнительная услуга</b>\n"
-        "Выберите, к чему она относится:",
+        "Выберите, где услуга показывается.\n"
+        "Все значения в этом разделе — цены в BYN.",
         reply_markup=builder.as_markup(),
         parse_mode=ParseMode.HTML,
     )
@@ -887,11 +1130,15 @@ async def choose_extra_category(
     callback: CallbackQuery, state: FSMContext
 ) -> None:
     await callback.answer()
+    extra_category = callback.data.split(":", 1)[1]
     await _start_calculator_create(
         callback,
         state,
         group="extras",
-        extra_category=callback.data.split(":", 1)[1],
+        extra_category=extra_category,
+    )
+    await state.update_data(
+        calculator_return_group=f"extras~{extra_category}"
     )
 
 
@@ -907,13 +1154,22 @@ async def calculator_create_name(
     data = await state.get_data()
     try:
         await bot.edit_message_text(
-            "Введите цену или коэффициент числом.\nДля отмены: /cancel",
+            (
+                "Введите коэффициент, например 1,2."
+                if data["calculator_create_group"] == "fabrics"
+                else "Введите цену в BYN."
+            )
+            + "\nДля отмены: /cancel",
             chat_id=data["origin_chat_id"],
             message_id=data["prompt_message_id"],
         )
         await bot.delete_message(message.chat.id, message.message_id)
     except (KeyError, TelegramBadRequest):
-        await message.answer("Введите цену или коэффициент числом.")
+        await message.answer(
+            "Введите коэффициент числом."
+            if data["calculator_create_group"] == "fabrics"
+            else "Введите цену в BYN."
+        )
 
 
 @router.message(AdminState.waiting_calculator_create_value)
@@ -939,6 +1195,10 @@ async def calculator_create_value(
         return
     group = data["calculator_create_group"]
     items = await get_calculator_group_items(group)
+    return_group = data.get("calculator_return_group", group)
+    _, _, extra_category = return_group.partition("~")
+    if group == "extras" and extra_category and items is not None:
+        items = _extra_category_items(items, extra_category)
     title = next(item.title for item in GROUPS if item.code == group)
     await _finish_text_input(
         message,
@@ -948,7 +1208,7 @@ async def calculator_create_value(
             f"✅ Добавлено: <b>{html.escape(item['name'])}</b>\n\n"
             f"<b>{html.escape(title)}</b>\nВыберите позицию:"
         ),
-        reply_markup=_items_keyboard(group, items or [], 0),
+        reply_markup=_items_keyboard(return_group, items or [], 0),
     )
 
 
@@ -988,9 +1248,12 @@ async def execute_calculator_delete(callback: CallbackQuery) -> None:
         await callback.answer(str(exc), show_alert=True)
         return
     await callback.answer("Позиция удалена" if deleted else "Позиция не найдена")
-    items = await get_calculator_group_items(group)
+    base_group, _, extra_category = group.partition("~")
+    items = await get_calculator_group_items(base_group)
+    if base_group == "extras" and extra_category and items is not None:
+        items = _extra_category_items(items, extra_category)
     await callback.message.edit_text(
-        f"<b>{html.escape(next(item.title for item in GROUPS if item.code == group))}</b>\n"
+        f"<b>{html.escape(next(item.title for item in GROUPS if item.code == base_group))}</b>\n"
         "Выберите позицию:",
         reply_markup=_items_keyboard(group, items or [], int(raw_page)),
         parse_mode=ParseMode.HTML,
@@ -999,6 +1262,7 @@ async def execute_calculator_delete(callback: CallbackQuery) -> None:
 
 @router.message(AdminState.waiting_calculator_value)
 @router.message(AdminState.waiting_calculator_name)
+@router.message(AdminState.waiting_quick_set_field)
 async def save_calculator_change(
     message: Message, state: FSMContext, bot: Bot
 ) -> None:
@@ -1036,8 +1300,7 @@ async def save_calculator_change(
         bot,
         text=(
             "✅ Изменения сохранены\n\n"
-            f"<b>{html.escape(after['name'])}</b>\n"
-            f"Текущее значение: <b>{after['value']} {after['unit']}</b>"
+            + _calculator_item_text(after)
         ),
         reply_markup=_calculator_item_keyboard(
             after, group=group, page=page
@@ -1062,7 +1325,7 @@ async def images_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await callback.answer()
     await callback.message.edit_text(
-        "<b>Изображения сайта</b>\nВыберите группу:",
+        "<b>Медиа сайта</b>\nВыберите группу:",
         reply_markup=images_groups_keyboard(),
         parse_mode=ParseMode.HTML,
     )
@@ -1073,8 +1336,11 @@ def _images_keyboard(group: str, images: list[SiteImage], page: int) -> Any:
     pages = max(1, math.ceil(len(images) / PAGE_SIZE))
     page = max(0, min(page, pages - 1))
     for image in images[page * PAGE_SIZE : (page + 1) * PAGE_SIZE]:
+        icon = "🎬" if image.media_type == "video" else "🖼"
         builder.row(
-            InlineKeyboardButton(text=image.title, callback_data=f"im:{image.id}")
+            InlineKeyboardButton(
+                text=f"{icon} {image.title}", callback_data=f"im:{image.id}"
+            )
         )
     builder.row(
         InlineKeyboardButton(
@@ -1119,28 +1385,127 @@ async def request_image(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("Изображение не найдено", show_alert=True)
         return
 
+    await callback.answer()
+    await callback.message.edit_text(
+        _image_details(image),
+        reply_markup=_image_keyboard(image),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+def _image_keyboard(image: SiteImage) -> Any:
     group = next(
         (code for code, title in IMAGE_GROUPS.items() if title == image.group_name),
         "main",
     )
     builder = InlineKeyboardBuilder()
     builder.button(
-        text="Заменить изображение", callback_data=f"imreplace:{image.id}"
+        text=(
+            "Заменить видео"
+            if image.media_type == "video"
+            else "Заменить изображение"
+        ),
+        callback_data=(
+            f"vmreplace:{image.id}"
+            if image.media_type == "video"
+            else f"imreplace:{image.id}"
+        ),
     )
+    if image.group_name == "До и после":
+        builder.button(
+            text="Изменить заголовок",
+            callback_data=f"imcaption:{image.id}:title",
+        )
+        builder.button(
+            text="Изменить нижнюю строку",
+            callback_data=f"imcaption:{image.id}:text",
+        )
     if image.desktop_url.startswith("http"):
         builder.button(text="Открыть оригинал", url=image.desktop_url)
     builder.button(text="← К списку", callback_data=f"ig:{group}:0")
     builder.adjust(1)
-    await callback.answer()
-    await callback.message.edit_text(
+    return builder.as_markup()
+
+
+def _image_details(image: SiteImage) -> str:
+    details = (
+        "Формат: MP4"
+        if image.media_type == "video"
+        else (
+            f"Телефон: {image.mobile_width} px\n"
+            f"Планшет: {image.tablet_width} px\n"
+            f"Компьютер: {image.desktop_width} px"
+        )
+    )
+    caption = ""
+    if image.group_name == "До и после":
+        caption = (
+            "\n\n<b>Текст под фото:</b>\n"
+            f"{html.escape(image.caption_title) or 'не задан'}\n"
+            f"{html.escape(image.caption_text) or 'не задан'}"
+        )
+    return (
         f"<b>{html.escape(image.title)}</b>\n"
+        f"Тип: {'видео' if image.media_type == 'video' else 'изображение'}\n"
         f"Раздел: {html.escape(image.group_name)}\n\n"
-        f"Телефон: {image.mobile_width} px\n"
-        f"Планшет: {image.tablet_width} px\n"
-        f"Компьютер: {image.desktop_width} px\n\n"
-        f"Alt: {html.escape(image.alt) or 'не задан'}",
-        reply_markup=builder.as_markup(),
+        f"{details}\n\n"
+        f"Описание: {html.escape(image.alt) or 'не задано'}"
+        f"{caption}"
+    )
+
+
+@router.callback_query(F.data.startswith("imcaption:"))
+async def request_image_caption(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    _, raw_image_id, short_field = callback.data.split(":", 2)
+    image = await get_site_image(int(raw_image_id))
+    field = {"title": "caption_title", "text": "caption_text"}.get(short_field)
+    if image is None or image.group_name != "До и после" or field is None:
+        await callback.answer("Фотография не найдена", show_alert=True)
+        return
+
+    label = "заголовок" if field == "caption_title" else "нижнюю строку"
+    current = getattr(image, field)
+    await state.set_state(AdminState.waiting_image_caption)
+    await state.update_data(image_id=image.id, image_caption_field=field)
+    await callback.answer()
+    prompt = await callback.message.answer(
+        f"Введите новый {label}.\n\n"
+        f"Сейчас: <b>{html.escape(current) or 'не задано'}</b>\n"
+        "Для отмены: /cancel",
         parse_mode=ParseMode.HTML,
+    )
+    await _remember_input_prompt(callback, state, prompt)
+
+
+@router.message(AdminState.waiting_image_caption)
+async def save_image_caption(
+    message: Message, state: FSMContext, bot: Bot
+) -> None:
+    data = await state.get_data()
+    if not message.text:
+        await message.answer("Отправьте текст либо используйте /cancel.")
+        return
+    try:
+        image = await save_site_image_caption(
+            image_id=int(data["image_id"]),
+            field=data["image_caption_field"],
+            raw_value=message.text,
+            admin_id=message.from_user.id,
+        )
+    except (KeyError, LookupError, ValueError) as exc:
+        await message.answer(
+            f"Ошибка: {html.escape(str(exc))}\nПопробуйте ещё раз или отправьте /cancel."
+        )
+        return
+
+    await _finish_text_input(
+        message,
+        state,
+        bot,
+        text="✅ Текст под фото обновлён\n\n" + _image_details(image),
+        reply_markup=_image_keyboard(image),
     )
 
 
@@ -1160,7 +1525,10 @@ async def replace_image_prompt(
     preview = await resolve_local_media(image.desktop_url)
     caption = (
         f"<b>{html.escape(image.title)}</b>\n"
-        "Отправьте новое изображение как фотографию или графический файл. Бот автоматически создаст WebP 480/768/1200 px.\n"
+        f"Описание на сайте: {html.escape(image.alt) or 'не задано'}\n\n"
+        "Отправьте новое изображение как фотографию или графический файл. "
+        "Бот автоматически создаст WebP 480/768/1200 px.\n"
+        "Фото «до» и «после» заменяются отдельно.\n"
         "Для отмены: /cancel"
     )
     try:
@@ -1174,7 +1542,7 @@ async def replace_image_prompt(
             )
         else:
             await callback.message.answer(caption, parse_mode=ParseMode.HTML)
-    except OSError, TelegramAPIError:
+    except (OSError, TelegramAPIError):
         await callback.message.answer(caption, parse_mode=ParseMode.HTML)
 
 
@@ -1217,4 +1585,77 @@ async def save_image(message: Message, state: FSMContext, bot: Bot) -> None:
 async def require_photo(message: Message) -> None:
     await message.answer(
         "Отправьте изображение как фотографию или графический файл либо используйте /cancel."
+    )
+
+
+@router.callback_query(F.data.startswith("vmreplace:"))
+async def replace_video_prompt(
+    callback: CallbackQuery, state: FSMContext
+) -> None:
+    media_id = int(callback.data.split(":", 1)[1])
+    video = await get_site_image(media_id)
+    if video is None or video.media_type != "video":
+        await callback.answer("Видео не найдено", show_alert=True)
+        return
+
+    await state.set_state(AdminState.waiting_video)
+    await state.update_data(media_id=video.id)
+    await callback.answer()
+    preview = await resolve_local_media(video.desktop_url)
+    caption = (
+        f"<b>{html.escape(video.title)}</b>\n"
+        "Отправьте новое MP4-видео до 10 МБ.\n"
+        "Постер меняется отдельно в этом же разделе.\n"
+        "Для отмены: /cancel"
+    )
+    try:
+        if preview:
+            await callback.message.answer_video(
+                FSInputFile(preview), caption=caption, parse_mode=ParseMode.HTML
+            )
+        else:
+            await callback.message.answer(caption, parse_mode=ParseMode.HTML)
+    except (OSError, TelegramAPIError):
+        await callback.message.answer(caption, parse_mode=ParseMode.HTML)
+
+
+@router.message(AdminState.waiting_video, F.video | F.document)
+async def save_video(message: Message, state: FSMContext, bot: Bot) -> None:
+    data = await state.get_data()
+    media_id = data.get("media_id")
+    if not media_id:
+        await state.clear()
+        await message.answer("Слот видео не найден.")
+        return
+
+    downloadable = message.video or message.document
+    buffer = io.BytesIO()
+    await bot.download(downloadable, destination=buffer)
+    try:
+        title, old_paths = await replace_site_video(
+            media_id=int(media_id),
+            data=buffer.getvalue(),
+            admin_id=message.from_user.id,
+        )
+        await delete_media_files(old_paths)
+    except LookupError:
+        await state.clear()
+        await message.answer("Слот видео не найден.")
+        return
+    except MediaValidationError as exc:
+        await message.answer(f"Ошибка видео: {html.escape(str(exc))}")
+        return
+
+    await state.clear()
+    await message.answer(
+        f"✅ Видео «{html.escape(title)}» обновлено.",
+        reply_markup=images_groups_keyboard(),
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(AdminState.waiting_video)
+async def require_video(message: Message) -> None:
+    await message.answer(
+        "Отправьте MP4-видео как видео или файл либо используйте /cancel."
     )

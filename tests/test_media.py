@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import io
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 from PIL import Image
 
+from src.db.models import SiteImage
 from src.services import media
 
 
@@ -49,3 +52,182 @@ async def test_resolve_local_media_rejects_path_traversal(
     )
 
     assert await media.resolve_local_media("/media/../secret.txt") is None
+
+
+def _site_image(image_id: int, key: str, title: str) -> SiteImage:
+    return SiteImage(
+        id=image_id,
+        key=key,
+        title=title,
+        group_name="До и после",
+        media_type="image",
+        alt="",
+        mobile_url=f"/media/site/{key}-480.webp",
+        mobile_width=480,
+        tablet_url=f"/media/site/{key}-768.webp",
+        tablet_width=768,
+        desktop_url=f"/media/site/{key}-1200.webp",
+        desktop_width=1200,
+        sort_order=image_id,
+    )
+
+
+async def test_replace_site_image_updates_only_selected_case_state(
+    monkeypatch,
+) -> None:
+    before = _site_image(1, "case_1_before", "Работа 1: до")
+    after = _site_image(2, "case_1_after", "Работа 1: после")
+    images = {before.id: before, after.id: after}
+
+    def update_variants(image, variants):
+        image.mobile_url = variants["mobile"]
+        image.tablet_url = variants["tablet"]
+        image.desktop_url = variants["desktop"]
+        return image
+
+    site_images = SimpleNamespace(
+        get=AsyncMock(side_effect=images.get),
+        update_variants=MagicMock(side_effect=update_variants),
+    )
+    audit_logs = SimpleNamespace(create=MagicMock())
+    unit_of_work = SimpleNamespace(
+        site_images=site_images,
+        admin_audit_logs=audit_logs,
+        commit=AsyncMock(),
+    )
+
+    class FakeUnitOfWork:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    variants = {
+        "mobile": "/media/site/case_1_before-new-480.webp",
+        "tablet": "/media/site/case_1_before-new-768.webp",
+        "desktop": "/media/site/case_1_before-new-1200.webp",
+    }
+    monkeypatch.setattr(media, "UnitOfWork", FakeUnitOfWork)
+    save_image = AsyncMock(return_value=variants)
+    monkeypatch.setattr(media, "save_responsive_image", save_image)
+    monkeypatch.setattr(media, "resolve_local_media", AsyncMock(return_value=None))
+
+    title, old_paths = await media.replace_site_image(
+        image_id=before.id, data=b"image", admin_id=42
+    )
+
+    assert title == "Работа 1: до"
+    assert old_paths == []
+    save_image.assert_awaited_once_with(b"image", "case_1_before")
+    assert before.desktop_url == variants["desktop"]
+    assert after.desktop_url == "/media/site/case_1_after-1200.webp"
+    site_images.update_variants.assert_called_once_with(before, variants)
+    unit_of_work.commit.assert_awaited_once()
+    audit_logs.create.assert_called_once()
+
+
+async def test_save_site_image_caption_updates_both_images_in_pair(
+    monkeypatch,
+) -> None:
+    before = _site_image(1, "case_1_before", "Работа 1: до")
+    after = _site_image(2, "case_1_after", "Работа 1: после")
+    before.caption_title = after.caption_title = "Старый заголовок"
+    before.caption_text = after.caption_text = "Старое описание"
+    images = {before.id: before, after.id: after}
+    images_by_key = {before.key: before, after.key: after}
+
+    def update_caption(image, field, value):
+        setattr(image, field, value)
+        return image
+
+    site_images = SimpleNamespace(
+        get=AsyncMock(side_effect=images.get),
+        get_by_key=AsyncMock(side_effect=images_by_key.get),
+        update_caption=MagicMock(side_effect=update_caption),
+    )
+    audit_logs = SimpleNamespace(create=MagicMock())
+    unit_of_work = SimpleNamespace(
+        site_images=site_images,
+        admin_audit_logs=audit_logs,
+        commit=AsyncMock(),
+    )
+
+    class FakeUnitOfWork:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    monkeypatch.setattr(media, "UnitOfWork", FakeUnitOfWork)
+
+    result = await media.save_site_image_caption(
+        image_id=after.id,
+        field="caption_text",
+        raw_value="  250 BYN   · диван 2,5 м  ",
+        admin_id=42,
+    )
+
+    assert result is after
+    assert before.caption_text == "250 BYN · диван 2,5 м"
+    assert after.caption_text == "250 BYN · диван 2,5 м"
+    assert site_images.update_caption.call_count == 2
+    unit_of_work.commit.assert_awaited_once()
+    audit_logs.create.assert_called_once()
+
+
+async def test_replace_site_video_updates_video_slot(monkeypatch) -> None:
+    video = SiteImage(
+        id=10,
+        key="hero_process_video",
+        title="Видео процесса",
+        group_name="Основные",
+        media_type="video",
+        alt="Процесс чистки",
+        mobile_url="/assets/hero-process-540.mp4",
+        mobile_width=0,
+        tablet_url="/assets/hero-process-540.mp4",
+        tablet_width=0,
+        desktop_url="/assets/hero-process-540.mp4",
+        desktop_width=0,
+        sort_order=1,
+    )
+
+    def update_video(item, url):
+        item.mobile_url = url
+        item.tablet_url = url
+        item.desktop_url = url
+
+    site_images = SimpleNamespace(
+        get=AsyncMock(return_value=video),
+        update_video=MagicMock(side_effect=update_video),
+    )
+    unit_of_work = SimpleNamespace(
+        site_images=site_images,
+        admin_audit_logs=SimpleNamespace(create=MagicMock()),
+        commit=AsyncMock(),
+    )
+
+    class FakeUnitOfWork:
+        async def __aenter__(self):
+            return unit_of_work
+
+        async def __aexit__(self, exc_type, exc_value, traceback):
+            return None
+
+    monkeypatch.setattr(media, "UnitOfWork", FakeUnitOfWork)
+    save_video = AsyncMock(
+        return_value="/media/site/hero-process-video-new.mp4"
+    )
+    monkeypatch.setattr(media, "save_site_video", save_video)
+
+    title, old_paths = await media.replace_site_video(
+        media_id=video.id, data=b"video", admin_id=42
+    )
+
+    assert title == "Видео процесса"
+    assert old_paths == []
+    save_video.assert_awaited_once_with(b"video", "hero_process_video")
+    assert video.desktop_url == "/media/site/hero-process-video-new.mp4"
+    unit_of_work.commit.assert_awaited_once()

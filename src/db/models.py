@@ -26,6 +26,7 @@ class Order(Base):
     __tablename__ = "orders"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), unique=True)
     source: Mapped[str] = mapped_column(String(50), index=True)
     reply_channel: Mapped[str] = mapped_column(String(20), index=True)
     name: Mapped[str | None] = mapped_column(String(100))
@@ -90,7 +91,10 @@ class SiteImage(Base):
     key: Mapped[str] = mapped_column(String(100), unique=True, index=True)
     title: Mapped[str] = mapped_column(String(200))
     group_name: Mapped[str] = mapped_column(String(50), index=True)
+    media_type: Mapped[str] = mapped_column(String(20), default="image")
     alt: Mapped[str] = mapped_column(String(300), default="")
+    caption_title: Mapped[str] = mapped_column(String(120), default="")
+    caption_text: Mapped[str] = mapped_column(String(240), default="")
     mobile_url: Mapped[str] = mapped_column(String(500))
     mobile_width: Mapped[int] = mapped_column(Integer, default=480)
     tablet_url: Mapped[str] = mapped_column(String(500))
@@ -110,6 +114,8 @@ class SiteContacts(Base):
     phone: Mapped[str] = mapped_column(String(32))
     telegram_username: Mapped[str] = mapped_column(String(32))
     instagram_url: Mapped[str] = mapped_column(String(500))
+    yandex_maps_url: Mapped[str] = mapped_column(String(500))
+    yandex_reviews_url: Mapped[str] = mapped_column(String(500))
     version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

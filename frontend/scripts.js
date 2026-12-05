@@ -40,11 +40,11 @@
     };
 
     var FABRICS = [
-        { id: 'std', name: 'Стандарт (рогожка, шенилл)', coef: 1 },
-        { id: 'velour', name: 'Велюр', coef: 1 },
-        { id: 'suede', name: 'Искусственная замша', coef: 1.5 },
-        { id: 'flock', name: 'Флок / шерсть / хлопок', coef: 2 },
-        { id: 'unknown', name: 'Не знаю / уточним по фото', coef: 1 }
+        { id: 'unknown', name: 'Не знаю — по фото', coef: 1 },
+        { id: 'std', name: 'Гладкая ткань (без ворса)', coef: 1 },
+        { id: 'velour', name: 'Короткий ворс (велюр)', coef: 1 },
+        { id: 'flock', name: 'Флок', coef: 2 },
+        { id: 'suede', name: 'Искусственная замша', coef: 1.5 }
     ];
 
     var CHAIR_KINDS = [
@@ -94,6 +94,14 @@
         { id: 'tufting', name: 'Каретная стяжка', price: 1.5, price_suffix: 'коэф.' },
         { id: 'old_stain', name: 'Сложное застарелое пятно', price: 20, price_prefix: '+' }
     ];
+    var QUICK_SETS = [
+        { id: 'cat_sofa', name: 'Кот пометил диван', subtitle: 'Прямой 2 м + запах', icon: '🐱', price: 160 },
+        { id: 'mattress', name: 'Матрас 160×200', subtitle: '1 сторона + сушка', icon: '🛏️', price: 110 },
+        { id: 'corner_pillows', name: 'Угловой + 2 подушки', subtitle: 'Диван 2,7 м', icon: '🛋️', price: 200 },
+        { id: 'chair_stools', name: 'Кресло + 4 стула', subtitle: 'Со спинкой', icon: '🪑', price: 130 },
+        { id: 'wine_sofa', name: 'Вино или кофе', subtitle: 'Диван до 2,3 м, велюр', icon: '☕', price: 150 },
+        { id: 'bu_sofa', name: 'Б/у угловой диван', subtitle: '2,7 м + запах + санитария', icon: '📦', price: 190 }
+    ];
 
     function applyCalculatorConfig(config) {
         if (!config) return;
@@ -109,7 +117,26 @@
         if (Array.isArray(config.pillow_sizes)) PILLOW_SIZES = config.pillow_sizes;
         if (config.extras) EXTRAS_DEF = config.extras;
         if (Array.isArray(config.standalone_services)) STANDALONE_SERVICES = config.standalone_services;
+        if (Array.isArray(config.quick_sets)) QUICK_SETS = config.quick_sets;
         if (Number(config.minimum_order) > 0) MINIMUM_ORDER = Number(config.minimum_order);
+    }
+
+    function renderQuickSets() {
+        var grid = document.getElementById('quickSetsGrid');
+        if (!grid) return;
+        var section = grid.closest('.hero-scenarios');
+        if (section) section.style.display = QUICK_SETS.length ? '' : 'none';
+        var html = '';
+        for (var i = 0; i < QUICK_SETS.length; i++) {
+            var item = QUICK_SETS[i];
+            html += '<button type="button" class="hs-card" data-scenario="' + esc(item.id) + '">'
+                + '<div class="hs-left"><span class="hs-ico">' + esc(item.icon || '⚡') + '</span><div>'
+                + '<div class="hs-name">' + esc(item.name) + '</div>'
+                + '<div class="hs-sub">' + esc(item.subtitle || '') + '</div></div></div>'
+                + '<div class="hs-right"><span class="hs-price">' + fmt(Number(item.price)) + ' BYN</span>'
+                + '<span class="hs-added-badge">✓ Добавлено</span></div></button>';
+        }
+        grid.innerHTML = html;
     }
 
     function priceRow(name, price) {
@@ -176,6 +203,25 @@
 
     function applySiteImages(images) {
         (images || []).forEach(function (image) {
+            var caseMatch = image.key.match(/^case_(\d+)_(before|after)$/);
+            if (caseMatch && image.caption_title && image.caption_text) {
+                var caption = document.querySelector('[data-case-caption="' + caseMatch[1] + '"]');
+                if (caption) {
+                    caption.querySelector('b').textContent = image.caption_title;
+                    caption.querySelector('span').textContent = image.caption_text;
+                }
+            }
+            if (image.media_type === 'video') {
+                var videos = document.querySelectorAll('[data-site-video="' + image.key + '"]');
+                for (var v = 0; v < videos.length; v++) {
+                    var sources = videos[v].querySelectorAll('source');
+                    for (var s = 0; s < sources.length; s++) sources[s].src = image.desktop_url;
+                    videos[v].load();
+                    var playResult = videos[v].play();
+                    if (playResult && typeof playResult.catch === 'function') playResult.catch(function () {});
+                }
+                return;
+            }
             var poster = document.querySelector('[data-site-image-poster="' + image.key + '"]');
             if (poster) poster.setAttribute('poster', image.desktop_url);
 
@@ -211,6 +257,14 @@
         var instagramLinks = document.querySelectorAll('[data-contact-instagram-link]');
         for (var x = 0; x < instagramLinks.length; x++) {
             instagramLinks[x].setAttribute('href', contacts.instagram_url);
+        }
+        var yandexMapsLinks = document.querySelectorAll('[data-contact-yandex-maps]');
+        for (var y = 0; y < yandexMapsLinks.length; y++) {
+            yandexMapsLinks[y].setAttribute('href', contacts.yandex_maps_url);
+        }
+        var yandexReviewLinks = document.querySelectorAll('[data-contact-yandex-reviews]');
+        for (var r = 0; r < yandexReviewLinks.length; r++) {
+            yandexReviewLinks[r].setAttribute('href', contacts.yandex_reviews_url);
         }
         var phoneLabels = document.querySelectorAll('[data-contact-phone]');
         for (var p = 0; p < phoneLabels.length; p++) {
@@ -612,6 +666,10 @@
     function editCartItem(mainId) {
         var mainItem = byId(state.cart, mainId);
         if (!mainItem || mainItem.type !== 'main') return;
+        if (mainItem.isQuickSet) {
+            showToast('Быстрый набор уже добавлен по готовой цене');
+            return;
+        }
 
         var cat = mainItem.category;
         state.activeTab = cat;
@@ -649,15 +707,23 @@
         document.getElementById('tabs').innerHTML = h;
     }
 
-    function fabricChipsHTML(cat, current) {
-        var h = '<div class="sp-row"><label class="sp-lbl">' + vIco('c-fabric', 'v-sm') + ' Ткань</label><div class="chips">';
+    function fabricSelectHTML(cat, current) {
+        var selected = byId(FABRICS, current) || FABRICS[0];
+        var h = '<div class="sp-row fabric-field"><div class="sp-lbl">' + vIco('c-fabric', 'v-sm') + ' Ткань</div>';
+        h += '<details class="fabric-dropdown">';
+        h += '<summary class="fabric-dropdown-trigger"><span class="fabric-current">' + esc(selected.name) + '</span><span class="fabric-change">Изменить <span class="fabric-chevron">⌄</span></span></summary>';
+        h += '<div class="fabric-dropdown-menu" role="listbox" aria-label="Тип ткани">';
         for (var i = 0; i < FABRICS.length; i++) {
             var f = FABRICS[i];
-            h += '<button type="button" class="chip' + (current === f.id ? ' active' : '') + '" data-param="fabric" data-val="' + f.id + '">' + f.name + '</button>';
+            var isSelected = current === f.id;
+            h += '<button type="button" class="fabric-dropdown-option' + (isSelected ? ' is-selected' : '') + '" data-fabric-option="' + esc(f.id) + '" role="option" aria-selected="' + (isSelected ? 'true' : 'false') + '">'
+                + '<span>' + esc(f.name) + '</span>'
+                + '<span class="fabric-option-check">' + (isSelected ? '✓' : '') + '</span>'
+                + '</button>';
         }
-        h += '</div>';
+        h += '</div></details>';
         if (current === 'unknown') {
-            h += '<div class="fabric-unknown-warn">' + vIco('c-warn', 'v-sm') + ' <span>Если ткань окажется деликатной, цену уточним по фото или на месте до начала работ.</span></div>';
+            h += '<div class="fabric-unknown-warn">' + vIco('c-warn', 'v-sm') + ' <span>Не уверены? Прикрепите фото ниже — технолог уточнит ткань до начала работ.</span></div>';
         }
         h += '</div>';
         return h;
@@ -687,29 +753,16 @@
 
     function photoUploadBlockHTML(cat, d) {
         var isUnknownFabric = (cat !== 'mattress' && d.fabric === 'unknown');
-        var isExpanded = isUnknownFabric || state.photoBoxExpanded || calcFiles.length > 0;
-
-        if (!isExpanded) {
-            return '<div class="fab-notknow compact">'
-                + '<button type="button" class="fn-toggle" data-toggle-photo="1">'
-                + '<span>' + vIco('c-camera', 'v-sm') + ' Добавить фото загрязнения (необязательно)</span>'
-                + '<span class="fn-arr">Раскрыть ▼</span>'
-                + '</button>'
-                + '</div>';
-        }
-
-        var cls = isUnknownFabric ? 'fab-notknow highlighted' : 'fab-notknow';
+        var tab = byId(TABS, cat);
+        var categoryName = tab ? tab.name.toLowerCase() : 'мебели';
+        var cls = isUnknownFabric ? 'category-photo highlighted' : 'category-photo';
         return '<div class="' + cls + '">'
-            + (!isUnknownFabric
-                ? '<button type="button" class="fn-toggle" data-toggle-photo="0"><span>' + vIco('c-camera', 'v-sm') + ' Фото загрязнения или ткани</span><span class="fn-arr">Свернуть ▲</span></button>'
-                : '<b>' + vIco('c-camera', 'v-sm') + ' Прикрепите 1–3 фото обивки</b>Технолог определит ткань и заранее подтвердит стоимость.')
-            + '<div class="fn-body">'
+            + '<div class="category-photo-head"><span>' + vIco('c-camera', 'v-sm') + '</span><div><b>Фото ' + esc(categoryName) + '</b><small>Необязательно · поможет точнее оценить ткань и пятна</small></div></div>'
             + '<div class="file-btns">'
             + '<label class="file-btn">' + vIco('c-camera', 'v-sm') + ' Сделать фото<input type="file" accept="image/*" capture="environment" class="calc-file-input"></label>'
             + '<label class="file-btn">' + vIco('c-gallery', 'v-sm') + ' Из галереи<input type="file" accept="image/*" multiple class="calc-file-input"></label>'
             + '</div>'
             + '<div class="previews" id="calcPreviews"></div>'
-            + '</div>'
             + '</div>';
     }
 
@@ -736,7 +789,7 @@
                 h += '<button type="button" class="chip' + (d.meter === mt.id ? ' active' : '') + '" data-param="meter" data-val="' + mt.id + '">' + mt.label + '</button>';
             }
             h += '</div></div>';
-            h += fabricChipsHTML('sofa', d.fabric);
+            h += fabricSelectHTML('sofa', d.fabric);
 
         } else if (cat === 'chair') {
             h += '<div class="sp-row"><label class="sp-lbl">' + vIco('c-chair', 'v-sm') + ' Тип кресла</label><div class="chips">';
@@ -745,7 +798,7 @@
                 h += '<button type="button" class="chip' + (d.kind === ck.id ? ' active' : '') + '" data-param="kind" data-val="' + ck.id + '">' + ck.name + '</button>';
             }
             h += '</div></div>';
-            h += fabricChipsHTML('chair', d.fabric);
+            h += fabricSelectHTML('chair', d.fabric);
 
         } else if (cat === 'stool') {
             h += '<div class="sp-row"><label class="sp-lbl">' + vIco('c-stool', 'v-sm') + ' Тип стула</label><div class="chips">';
@@ -754,7 +807,7 @@
                 h += '<button type="button" class="chip' + (d.kind === sk.id ? ' active' : '') + '" data-param="kind" data-val="' + sk.id + '">' + sk.name + '</button>';
             }
             h += '</div></div>';
-            h += fabricChipsHTML('stool', d.fabric);
+            h += fabricSelectHTML('stool', d.fabric);
 
         } else if (cat === 'pouf') {
             h += '<div class="sp-row"><label class="sp-lbl">' + vIco('c-pouf', 'v-sm') + ' Размер пуфика</label><div class="chips">';
@@ -763,7 +816,7 @@
                 h += '<button type="button" class="chip' + (d.kind === pk.id ? ' active' : '') + '" data-param="kind" data-val="' + pk.id + '">' + pk.name + '</button>';
             }
             h += '</div></div>';
-            h += fabricChipsHTML('pouf', d.fabric);
+            h += fabricSelectHTML('pouf', d.fabric);
 
         } else if (cat === 'mattress') {
             h += '<div class="sp-row"><label class="sp-lbl">' + vIco('c-mattress', 'v-sm') + ' Размер матраса</label><div class="chips">';
@@ -785,7 +838,7 @@
                 h += '<button type="button" class="chip' + (d.kind === ps.id ? ' active' : '') + '" data-param="kind" data-val="' + ps.id + '">' + ps.name + '</button>';
             }
             h += '</div></div>';
-            h += fabricChipsHTML('pillow', d.fabric);
+            h += fabricSelectHTML('pillow', d.fabric);
         }
 
         h += qtyBlockHTML(cat, d);
@@ -878,7 +931,7 @@
                 + '<span>' + m.qty + '</span>'
                 + '<button type="button" data-action="inc" data-id="' + m.id + '" aria-label="Увеличить">+</button>'
                 + '</div>'
-                + '<button type="button" class="ci-btn edit" data-action="edit" data-id="' + m.id + '" title="Редактировать" aria-label="Редактировать">✎</button>'
+                + (m.isQuickSet ? '' : '<button type="button" class="ci-btn edit" data-action="edit" data-id="' + m.id + '" title="Редактировать" aria-label="Редактировать">✎</button>')
                 + '<button type="button" class="ci-btn remove" data-action="remove" data-id="' + m.id + '" title="Удалить" aria-label="Удалить">✕</button>'
                 + '</div>'
                 + '</div>';
@@ -1107,6 +1160,18 @@
                 return;
             }
 
+            var fabricOption = e.target.closest('[data-fabric-option]');
+            if (fabricOption) {
+                var fabricDraft = state.draft[state.activeTab];
+                fabricDraft.fabric = fabricOption.getAttribute('data-fabric-option');
+                var fabricAddedName = syncDraftToCart();
+                renderSubpanel();
+                renderCart();
+                renderTotal();
+                if (fabricAddedName) triggerCartFeedback(fabricAddedName);
+                return;
+            }
+
             var qtyStep = e.target.closest('[data-draft-qty]');
             if (qtyStep) {
                 var delta = parseInt(qtyStep.getAttribute('data-draft-qty'), 10);
@@ -1231,42 +1296,6 @@
     }
 
     /* ============ УМНЫЕ БЫСТРЫЕ СЦЕНАРИИ ============ */
-    function addScenarioItem(cat, d, qty, addons, scenarioKey) {
-        var mId = uid('m');
-        state.cart.push({
-            id: mId,
-            scenarioKey: scenarioKey,
-            name: computeMainName(cat, d),
-            formula: computeFormulaText(cat, d),
-            price: computeMainUnitPrice(cat, d),
-            qty: qty || 1,
-            type: 'main',
-            parentId: null,
-            category: cat,
-            params: JSON.parse(JSON.stringify(d))
-        });
-
-        if (addons && addons.length) {
-            for (var i = 0; i < addons.length; i++) {
-                var ad = addons[i];
-                var exDef = byId(EXTRAS_DEF[cat] || [], ad.key);
-                if (exDef) {
-                    state.cart.push({
-                        id: uid('a'),
-                        name: exDef.name,
-                        price: exDef.price,
-                        qty: ad.qty || 1,
-                        qtyRule: exDef.qtyRule,
-                        type: 'addon',
-                        parentId: mId,
-                        addonKey: ad.key
-                    });
-                }
-            }
-        }
-        return mId;
-    }
-
     function applyHeroScenario(key) {
         switchMode('calc');
 
@@ -1281,43 +1310,22 @@
             return;
         }
 
-        var lastMainId = null;
-
-        if (key === 'cat_sofa') {
-            var d1 = { kind: 'direct', meter: 'm2', fabric: 'std', qty: 1, extras: { smell: 1 } };
-            lastMainId = addScenarioItem('sofa', d1, 1, [{ key: 'smell', qty: 1 }], key);
-            state.activeTab = 'sofa';
-            state.draft.sofa = JSON.parse(JSON.stringify(d1));
-        } else if (key === 'mattress') {
-            var d2 = { size: '160', sides: 1, qty: 1, extras: {} };
-            lastMainId = addScenarioItem('mattress', d2, 1, [], key);
-            state.activeTab = 'mattress';
-            state.draft.mattress = JSON.parse(JSON.stringify(d2));
-        } else if (key === 'corner_pillows') {
-            var d3 = { kind: 'corner', meter: 'm27', fabric: 'std', qty: 1, extras: { pillows: 2 } };
-            lastMainId = addScenarioItem('sofa', d3, 1, [{ key: 'pillows', qty: 2 }], key);
-            state.activeTab = 'sofa';
-            state.draft.sofa = JSON.parse(JSON.stringify(d3));
-        } else if (key === 'chair_stools') {
-            var dChair = { kind: 'soft', fabric: 'std', qty: 1, extras: {} };
-            addScenarioItem('chair', dChair, 1, [], key);
-            var dStool = { kind: 'back', fabric: 'std', qty: 4, extras: {} };
-            lastMainId = addScenarioItem('stool', dStool, 4, [], key);
-            state.activeTab = 'stool';
-            state.draft.stool = JSON.parse(JSON.stringify(dStool));
-        } else if (key === 'wine_sofa') {
-            var d5 = { kind: 'direct', meter: 'm23', fabric: 'velour', qty: 1, extras: {} };
-            lastMainId = addScenarioItem('sofa', d5, 1, [], key);
-            state.activeTab = 'sofa';
-            state.draft.sofa = JSON.parse(JSON.stringify(d5));
-        } else if (key === 'bu_sofa') {
-            var d6 = { kind: 'corner', meter: 'm27', fabric: 'std', qty: 1, extras: { smell: 1 } };
-            lastMainId = addScenarioItem('sofa', d6, 1, [{ key: 'smell', qty: 1 }], key);
-            state.activeTab = 'sofa';
-            state.draft.sofa = JSON.parse(JSON.stringify(d6));
-        }
-
-        state.activeMainId = lastMainId;
+        var quickSet = byId(QUICK_SETS, key);
+        if (!quickSet) return;
+        state.cart.push({
+            id: uid('q'),
+            scenarioKey: key,
+            name: quickSet.name,
+            formula: quickSet.subtitle || '',
+            price: Number(quickSet.price),
+            qty: 1,
+            type: 'main',
+            parentId: null,
+            category: null,
+            params: {},
+            isQuickSet: true
+        });
+        state.activeMainId = null;
         renderScenarioBadges();
         renderTabs();
         renderSubpanel();
@@ -1385,7 +1393,32 @@
     window.removeQoFile = function (i) { if (qoFiles[i]) URL.revokeObjectURL(qoFiles[i].url); qoFiles.splice(i, 1); renderFileList(qoFiles, 'qoPreviews', 'removeQoFile'); };
 
     /* ============ ОТПРАВКА ЗАЯВОК ============ */
+    var orderRequestInFlight = false;
+
+    function createIdempotencyKey() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+            + '-' + Math.random().toString(36).slice(2);
+    }
+
+    function setOrderSubmitting(isSubmitting) {
+        orderRequestInFlight = isSubmitting;
+        var buttons = document.querySelectorAll('[data-order-submit]');
+        for (var i = 0; i < buttons.length; i++) {
+            buttons[i].disabled = isSubmitting;
+            buttons[i].setAttribute('aria-busy', isSubmitting ? 'true' : 'false');
+        }
+    }
+
     function sendOrderRequest(payload, fileArr, onDone) {
+        if (orderRequestInFlight) {
+            showToast('Заявка уже отправляется. Пожалуйста, подождите.');
+            return Promise.resolve(null);
+        }
+
+        setOrderSubmitting(true);
         var formData = new FormData();
         formData.append('payload', JSON.stringify(payload));
 
@@ -1395,7 +1428,10 @@
 
         return fetch(ORDERS_ENDPOINT, {
             method: 'POST',
-            headers: { 'Accept': 'application/json' },
+            headers: {
+                'Accept': 'application/json',
+                'Idempotency-Key': createIdempotencyKey()
+            },
             body: formData,
             credentials: 'same-origin'
         }).then(function (response) {
@@ -1407,6 +1443,8 @@
         }, function () {
             showToast('Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.', true);
             return null;
+        }).finally(function () {
+            setOrderSubmitting(false);
         });
     }
 
@@ -1418,11 +1456,15 @@
         document.getElementById('calcView').style.display = (mode === 'calc') ? 'block' : 'none';
         document.getElementById('photoView').classList.toggle('active', mode === 'photo');
         renderTotal();
+        if (mode === 'photo') {
+            window.requestAnimationFrame(function () {
+                var photoForm = document.getElementById('photoView');
+                if (photoForm) photoForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+        }
     };
     window.openTopPhotoForm = function () {
         switchMode('photo');
-        var target = document.querySelector('.hero-right') || document.getElementById('calculator');
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     var modeBtns = document.querySelectorAll('.mode-btn');
     for (var mb = 0; mb < modeBtns.length; mb++) {
@@ -1701,22 +1743,75 @@
         }
     }
 
+    function initChannelSelectors() {
+        var rows = document.querySelectorAll('.radio-row');
+        function sync(row) {
+            var labels = row.querySelectorAll('label');
+            for (var i = 0; i < labels.length; i++) {
+                var input = labels[i].querySelector('input[type="radio"]');
+                var selected = !!(input && input.checked);
+                if (input) labels[i].classList.add('channel-' + input.value);
+                labels[i].classList.toggle('is-selected', selected);
+                labels[i].setAttribute('data-selected', selected ? 'true' : 'false');
+            }
+        }
+        for (var r = 0; r < rows.length; r++) {
+            (function (row) {
+                sync(row);
+                row.addEventListener('change', function (event) {
+                    if (event.target.matches('input[type="radio"]')) sync(row);
+                });
+            })(rows[r]);
+        }
+    }
+
     function initBASliders() {
         var sliders = document.querySelectorAll('.ba-slider[data-slider]');
         for (var s = 0; s < sliders.length; s++) {
             (function (slider) {
                 var active = false;
+                var tracking = false;
+                var startX = 0;
+                var startY = 0;
+                var pointerId = null;
                 function setPos(clientX) {
                     var rect = slider.getBoundingClientRect();
                     var pos = (clientX - rect.left) / rect.width * 100;
                     pos = Math.max(0, Math.min(100, pos));
                     slider.style.setProperty('--pos', pos + '%');
                 }
-                slider.addEventListener('pointerdown', function (e) { active = true; try { slider.setPointerCapture(e.pointerId); } catch (x) { } setPos(e.clientX); });
-                slider.addEventListener('pointermove', function (e) { if (active) setPos(e.clientX); });
-                slider.addEventListener('pointerup', function () { active = false; });
-                slider.addEventListener('pointercancel', function () { active = false; });
-                slider.addEventListener('pointerleave', function () { active = false; });
+                function stopTracking() {
+                    active = false;
+                    tracking = false;
+                    pointerId = null;
+                }
+                slider.addEventListener('pointerdown', function (e) {
+                    tracking = true;
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    pointerId = e.pointerId;
+                    if (e.pointerType === 'mouse') {
+                        active = true;
+                        try { slider.setPointerCapture(e.pointerId); } catch (x) { }
+                        setPos(e.clientX);
+                    }
+                });
+                slider.addEventListener('pointermove', function (e) {
+                    if (!tracking || e.pointerId !== pointerId) return;
+                    if (!active) {
+                        var deltaX = Math.abs(e.clientX - startX);
+                        var deltaY = Math.abs(e.clientY - startY);
+                        if (deltaY > deltaX || deltaX < 8) return;
+                        active = true;
+                        try { slider.setPointerCapture(e.pointerId); } catch (x) { }
+                    }
+                    setPos(e.clientX);
+                });
+                slider.addEventListener('pointerup', stopTracking);
+                slider.addEventListener('pointercancel', stopTracking);
+                slider.addEventListener('pointerleave', function (e) {
+                    if (e.pointerType === 'mouse' && !slider.hasPointerCapture(e.pointerId)) stopTracking();
+                });
             })(sliders[s]);
         }
     }
@@ -1742,10 +1837,20 @@
     }
 
     document.addEventListener('click', function (e) {
+        var dropdowns = document.querySelectorAll('.fabric-dropdown[open]');
+        for (var d = 0; d < dropdowns.length; d++) {
+            if (!dropdowns[d].contains(e.target)) dropdowns[d].removeAttribute('open');
+        }
         if (e.target.classList.contains('modal')) e.target.classList.remove('show');
     });
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') {
+            var fabricDropdowns = document.querySelectorAll('.fabric-dropdown[open]');
+            for (var f = 0; f < fabricDropdowns.length; f++) {
+                fabricDropdowns[f].removeAttribute('open');
+                var summary = fabricDropdowns[f].querySelector('summary');
+                if (summary) summary.focus();
+            }
             var modals = document.querySelectorAll('.modal.show');
             for (var i = 0; i < modals.length; i++) modals[i].classList.remove('show');
         }
@@ -1753,6 +1858,7 @@
 
     /* ============ ЗАПУСК ============ */
     function init() {
+        renderQuickSets();
         renderPublicPriceTables();
         renderTabs();
         renderSubpanel();
@@ -1761,6 +1867,7 @@
         initCalculatorEvents();
         initPhoneMasks();
         initConsentClear();
+        initChannelSelectors();
         initBASliders();
         initMiscForms();
     }
