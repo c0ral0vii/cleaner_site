@@ -1,0 +1,191 @@
+name: cleaner-site-prod
+
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cleaner}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cleaner}
+  REDIS_URL: redis://redis:6379/0
+  BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN}
+  ADMIN_IDS: ${ADMIN_IDS:?Set ADMIN_IDS}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN}
+  PUBLIC_BASE_URL: https://xn--80adfqdrmc.xn--90ais
+  MEDIA_DIR: /app/var/media
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+
+x-app-service: &app-service
+  build:
+    context: .
+    target: application
+  environment: *app-environment
+  volumes:
+    - media-data:/app/var/media
+  networks:
+    - application
+  init: true
+  restart: unless-stopped
+
+services:
+  traefik:
+    image: traefik:v3.8
+    command:
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+      - --api.dashboard=false
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=cleaner-edge
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --accesslog=true
+      - --accesslog.format=json
+      - --log.level=${TRAEFIK_LOG_LEVEL:-INFO}
+      - --log.format=json
+    ports:
+      - 80:80
+      - 443:443
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt-data:/letsencrypt
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cleaner}
+      POSTGRES_USER: ${POSTGRES_USER:-cleaner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    <<: *app-service
+    command:
+      - /bin/sh
+      - -c
+      - alembic upgrade head && exec uvicorn src.backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=2)
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  bot:
+    <<: *app-service
+    command: ["python", "-m", "src.bot.main"]
+    networks:
+      - application
+      - egress
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+    networks:
+      - edge
+      - application
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: cleaner-edge
+      traefik.http.services.cleaner-site.loadbalancer.server.port: "80"
+
+      traefik.http.routers.cleaner-http.rule: Host(`xn--80adfqdrmc.xn--90ais`)
+      traefik.http.routers.cleaner-http.entrypoints: web
+      traefik.http.routers.cleaner-http.middlewares: cleaner-https-redirect
+      traefik.http.middlewares.cleaner-https-redirect.redirectscheme.scheme: https
+      traefik.http.middlewares.cleaner-https-redirect.redirectscheme.permanent: "true"
+
+      traefik.http.routers.cleaner-www-http.rule: Host(`www.xn--80adfqdrmc.xn--90ais`)
+      traefik.http.routers.cleaner-www-http.entrypoints: web
+      traefik.http.routers.cleaner-www-http.middlewares: cleaner-www-redirect
+      traefik.http.routers.cleaner-www-https.rule: Host(`www.xn--80adfqdrmc.xn--90ais`)
+      traefik.http.routers.cleaner-www-https.entrypoints: websecure
+      traefik.http.routers.cleaner-www-https.tls: "true"
+      traefik.http.routers.cleaner-www-https.tls.certresolver: letsencrypt
+      traefik.http.routers.cleaner-www-https.middlewares: cleaner-www-redirect
+      traefik.http.middlewares.cleaner-www-redirect.redirectregex.regex: ^https?://www\.xn--80adfqdrmc\.xn--90ais/(.*)
+      traefik.http.middlewares.cleaner-www-redirect.redirectregex.replacement: https://xn--80adfqdrmc.xn--90ais/$${1}
+      traefik.http.middlewares.cleaner-www-redirect.redirectregex.permanent: "true"
+
+      traefik.http.routers.cleaner-https.rule: Host(`xn--80adfqdrmc.xn--90ais`)
+      traefik.http.routers.cleaner-https.entrypoints: websecure
+      traefik.http.routers.cleaner-https.tls: "true"
+      traefik.http.routers.cleaner-https.tls.certresolver: letsencrypt
+      traefik.http.routers.cleaner-https.middlewares: cleaner-security,cleaner-compress
+      traefik.http.middlewares.cleaner-compress.compress: "true"
+      traefik.http.middlewares.cleaner-security.headers.contenttypenosniff: "true"
+      traefik.http.middlewares.cleaner-security.headers.framedeny: "true"
+      traefik.http.middlewares.cleaner-security.headers.referrerpolicy: strict-origin-when-cross-origin
+      traefik.http.middlewares.cleaner-security.headers.permissionspolicy: camera=(self), microphone=(), geolocation=()
+      traefik.http.middlewares.cleaner-security.headers.stsseconds: "31536000"
+      traefik.http.middlewares.cleaner-security.headers.stsincludesubdomains: "true"
+
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  edge:
+    name: cleaner-edge
+  application:
+    name: cleaner-application
+    internal: true
+  egress:
+    name: cleaner-egress
+
+volumes:
+  postgres-data:
+  redis-data:
+  media-data:
+  letsencrypt-data:

@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /docs
+Disallow: /redoc
+
+Sitemap: https://xn--80adfqdrmc.xn--90ais/sitemap.xml

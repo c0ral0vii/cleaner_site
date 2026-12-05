@@ -78,6 +78,49 @@ uv run python -m src.bot.main
 
 После запуска сайт доступен по адресу `http://localhost:8000`, документация API — `http://localhost:8000/docs`.
 
+## Production: мойдиван.бел + Traefik
+
+Production запускается отдельным Compose-файлом: база данных и Redis не
+публикуют порты на сервере, а внешние запросы принимает только Traefik на
+портах `80` и `443`. Traefik автоматически получает и обновляет сертификат
+Let's Encrypt.
+
+Перед запуском:
+
+1. Направьте `A`-записи `мойдиван.бел` и `www.мойдиван.бел` на публичный IP
+   сервера. Если добавляете `AAAA`, IPv6 также должен вести на этот сервер.
+2. Откройте входящие TCP-порты `80` и `443`.
+3. Создайте production-файл окружения и замените все значения-заглушки:
+
+```bash
+cp production.env.example .env.production
+```
+
+Проверьте итоговую конфигурацию и запустите сервисы:
+
+```bash
+docker compose --env-file .env.production -f compose.prod.yaml config
+docker compose --env-file .env.production -f compose.prod.yaml up -d --build
+```
+
+Проверка после запуска:
+
+```bash
+curl -I http://xn--80adfqdrmc.xn--90ais
+curl -I https://www.xn--80adfqdrmc.xn--90ais
+curl -I https://xn--80adfqdrmc.xn--90ais/api/v1/health
+docker compose --env-file .env.production -f compose.prod.yaml ps
+```
+
+HTTP постоянно перенаправляется на HTTPS. Оба варианта `www` постоянно
+перенаправляются на канонический адрес `https://мойдиван.бел` с сохранением
+пути и query string. Постоянный redirect в Traefik имеет код `301`; код `403`
+означал бы запрет доступа и не смог бы перенаправить посетителя.
+
+Сертификаты и данные сервисов находятся в именованных Docker volumes. Для
+обновления контейнеров повторите команду `up -d --build`; volumes при этом
+сохраняются.
+
 ## Структура
 
 - `frontend/` — сайт;
