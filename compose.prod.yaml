@@ -51,9 +51,6 @@ services:
       - edge
     security_opt:
       - no-new-privileges:true
-    depends_on:
-      frontend:
-        condition: service_healthy
     restart: unless-stopped
 
   postgres:
@@ -129,12 +126,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/healthz"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
     labels:
       traefik.enable: "true"
       traefik.docker.network: cleaner-edge
