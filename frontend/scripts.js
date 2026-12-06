@@ -1067,8 +1067,10 @@
         var inputs = box.querySelectorAll('.modal-calc-file-input');
         for (var i = 0; i < inputs.length; i++) {
             inputs[i].addEventListener('change', function (e) {
-                var files = e.target.files;
-                for (var n = 0; n < files.length; n++) calcFiles.push({ file: files[n], url: URL.createObjectURL(files[n]) });
+                addUploadFiles(calcFiles, e.target.files, function () {
+                    renderOrderModalPhotoBox();
+                    renderFileList(calcFiles, 'calcPreviews', 'removeCalcFile');
+                });
                 renderOrderModalPhotoBox();
                 renderFileList(calcFiles, 'calcPreviews', 'removeCalcFile');
                 e.target.value = '';
@@ -1352,17 +1354,63 @@
     }
 
     /* ============ ФАЙЛЫ И ПРЕВЬЮ ============ */
+    var photoPreparationQueue = [];
+    var activePhotoPreparations = 0;
+
+    function runPhotoPreparationQueue() {
+        while (activePhotoPreparations < 2 && photoPreparationQueue.length > 0) {
+            (function (task) {
+                activePhotoPreparations += 1;
+                compressPhoto(task.file).then(task.resolve, task.reject).then(function () {
+                    activePhotoPreparations -= 1;
+                    runPhotoPreparationQueue();
+                });
+            })(photoPreparationQueue.shift());
+        }
+    }
+
+    function schedulePhotoPreparation(file) {
+        return new Promise(function (resolve, reject) {
+            photoPreparationQueue.push({ file: file, resolve: resolve, reject: reject });
+            runPhotoPreparationQueue();
+        });
+    }
+
     function bindCalcFileInputs() {
         var fileInputs = document.querySelectorAll('#subpanel .calc-file-input');
         for (var f = 0; f < fileInputs.length; f++) {
             fileInputs[f].addEventListener('change', function (e) {
-                var files = e.target.files;
-                for (var n = 0; n < files.length; n++) {
-                    calcFiles.push({ file: files[n], url: URL.createObjectURL(files[n]) });
-                }
+                addUploadFiles(calcFiles, e.target.files, function () {
+                    renderFileList(calcFiles, 'calcPreviews', 'removeCalcFile');
+                });
                 renderFileList(calcFiles, 'calcPreviews', 'removeCalcFile');
                 e.target.value = '';
             });
+        }
+    }
+
+    function addUploadFiles(arr, files, onPrepared) {
+        for (var i = 0; i < files.length; i++) {
+            (function (file) {
+                var item = {
+                    file: file,
+                    url: URL.createObjectURL(file),
+                    preparedFile: null,
+                    preparationError: false
+                };
+                item.preparation = schedulePhotoPreparation(file).then(function (preparedFile) {
+                    item.preparedFile = preparedFile;
+                    if (onPrepared) onPrepared();
+                    return preparedFile;
+                }, function (error) {
+                    item.preparationError = true;
+                    if (onPrepared) onPrepared();
+                    throw error;
+                });
+                // Ошибка отображается сразу и повторно обрабатывается при отправке.
+                item.preparation.catch(function () { });
+                arr.push(item);
+            })(files[i]);
         }
     }
 
@@ -1371,7 +1419,10 @@
         if (!wrap) return;
         var h = '';
         for (var i = 0; i < arr.length; i++) {
-            h += '<div class="preview-item"><img src="' + arr[i].url + '" alt=""><button type="button" class="p-remove" onclick="' + removeFnName + '(' + i + ')">✕</button></div>';
+            var status = '';
+            if (arr[i].preparationError) status = '<span class="preview-status preview-status-error">Ошибка фото</span>';
+            else if (!arr[i].preparedFile) status = '<span class="preview-status">Подготовка…</span>';
+            h += '<div class="preview-item"><img src="' + arr[i].url + '" alt="">' + status + '<button type="button" class="p-remove" onclick="' + removeFnName + '(' + i + ')">✕</button></div>';
         }
         wrap.innerHTML = h;
     }
@@ -1434,6 +1485,9 @@
         return loadImageForCompression(file).then(function (image) {
             var maxSide = 1920;
             var scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+            if (scale === 1 && file.type.toLowerCase() === 'image/webp' && file.size <= 2 * 1024 * 1024) {
+                return file;
+            }
             var canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
             canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -1442,10 +1496,12 @@
             context.fillRect(0, 0, canvas.width, canvas.height);
             context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-            return new Promise(function (resolve) {
+            return new Promise(function (resolve, reject) {
                 canvas.toBlob(function (blob) {
                     if (!blob) {
-                        resolve(file);
+                        var error = new Error('Photo preparation failed');
+                        error.photoPreparationFailed = true;
+                        reject(error);
                         return;
                     }
                     var baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
@@ -1456,7 +1512,9 @@
                 }, 'image/webp', 0.62);
             });
         }, function () {
-            return file;
+            var error = new Error('Photo preparation failed');
+            error.photoPreparationFailed = true;
+            throw error;
         });
     }
 
@@ -1468,7 +1526,9 @@
 
         setOrderSubmitting(true);
         var files = (fileArr || []).filter(function (item) { return item && item.file; });
-        return Promise.all(files.map(function (item) { return compressPhoto(item.file); })).then(function (preparedFiles) {
+        return Promise.all(files.map(function (item) {
+            return item.preparation || compressPhoto(item.file);
+        })).then(function (preparedFiles) {
             var formData = new FormData();
             formData.append('payload', JSON.stringify(payload));
             preparedFiles.forEach(function (file) {
@@ -1489,8 +1549,12 @@
         }).then(function (order) {
             if (onDone) onDone(order);
             return order;
-        }, function () {
-            showToast('Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.', true);
+        }, function (error) {
+            if (error && error.photoPreparationFailed) {
+                showToast('Не удалось подготовить одно из фото. Удалите его или выберите другое.', true);
+            } else {
+                showToast('Не удалось отправить заявку. Попробуйте ещё раз или свяжитесь с нами по телефону.', true);
+            }
             return null;
         }).finally(function () {
             setOrderSubmitting(false);
@@ -1634,10 +1698,9 @@
         if (!zone || !input) return;
         zone.addEventListener('click', function () { input.click(); });
         input.addEventListener('change', function (e) {
-            var files = e.target.files;
-            for (var i = 0; i < files.length; i++) {
-                photoFiles.push({ file: files[i], url: URL.createObjectURL(files[i]) });
-            }
+            addUploadFiles(photoFiles, e.target.files, function () {
+                renderFileList(photoFiles, 'previews', 'removePhotoFile');
+            });
             renderFileList(photoFiles, 'previews', 'removePhotoFile');
             e.target.value = '';
         });
@@ -1871,10 +1934,9 @@
                 var el = document.getElementById(id);
                 if (!el) return;
                 el.addEventListener('change', function (e) {
-                    var files = e.target.files;
-                    for (var i = 0; i < files.length; i++) {
-                        arr.push({ file: files[i], url: URL.createObjectURL(files[i]) });
-                    }
+                    addUploadFiles(arr, e.target.files, function () {
+                        renderFileList(arr, wrapId, removeFnName);
+                    });
                     renderFileList(arr, wrapId, removeFnName);
                     e.target.value = '';
                 });

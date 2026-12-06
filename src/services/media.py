@@ -25,6 +25,7 @@ CONTENT_EXTENSIONS = {
 RESPONSIVE_WIDTHS = {"mobile": 480, "tablet": 768, "desktop": 1200}
 ORDER_IMAGE_MAX_SIDE = 1920
 ORDER_IMAGE_QUALITY = 62
+ORDER_PREPARED_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 CASE_IMAGE_KEY = re.compile(r"^case_(\d+)_(before|after)$")
 CASE_CAPTION_LIMITS = {"caption_title": 120, "caption_text": 240}
 
@@ -97,6 +98,18 @@ def _compress_order_image_sync(data: bytes) -> bytes:
     return output.getvalue()
 
 
+def _is_prepared_order_image_sync(data: bytes, content_type: str) -> bool:
+    if content_type != "image/webp" or len(data) > ORDER_PREPARED_IMAGE_MAX_BYTES:
+        return False
+    with Image.open(io.BytesIO(data)) as image:
+        return (
+            image.format == "WEBP"
+            and not getattr(image, "is_animated", False)
+            and max(image.size) <= ORDER_IMAGE_MAX_SIDE
+            and image.getexif().get(274, 1) == 1
+        )
+
+
 async def save_order_upload(
     upload: UploadFile, order_id: int
 ) -> tuple[str, int, str, str]:
@@ -105,7 +118,11 @@ async def save_order_upload(
     await validate_media(data, content_type)
 
     if content_type in ALLOWED_IMAGE_TYPES:
-        data = await asyncio.to_thread(_compress_order_image_sync, data)
+        is_prepared = await asyncio.to_thread(
+            _is_prepared_order_image_sync, data, content_type
+        )
+        if not is_prepared:
+            data = await asyncio.to_thread(_compress_order_image_sync, data)
         extension = ".webp"
         stored_content_type = "image/webp"
     else:

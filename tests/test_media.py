@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import UploadFile
 from PIL import Image
+from starlette.datastructures import Headers
 
 from src.db.models import SiteImage
 from src.services import media
@@ -71,6 +72,52 @@ def test_order_photo_is_strongly_compressed() -> None:
     with Image.open(io.BytesIO(compressed)) as image:
         assert image.format == "WEBP"
         assert max(image.size) == media.ORDER_IMAGE_MAX_SIDE
+
+
+def test_prepared_order_webp_does_not_need_recompression() -> None:
+    source = io.BytesIO()
+    Image.new("RGB", (1600, 1200), "white").save(source, "WEBP", quality=62)
+
+    assert media._is_prepared_order_image_sync(
+        source.getvalue(), "image/webp"
+    )
+
+
+def test_large_order_webp_still_needs_recompression() -> None:
+    source = io.BytesIO()
+    Image.new("RGB", (2400, 1800), "white").save(source, "WEBP", quality=62)
+
+    assert not media._is_prepared_order_image_sync(
+        source.getvalue(), "image/webp"
+    )
+
+
+async def test_save_prepared_order_webp_without_recompression(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(media.asyncio, "to_thread", run_sync)
+    monkeypatch.setattr(
+        media,
+        "settings",
+        replace(media.settings, media_dir=tmp_path),
+    )
+    source = io.BytesIO()
+    Image.new("RGB", (1600, 1200), "white").save(source, "WEBP", quality=62)
+    prepared = source.getvalue()
+    upload = UploadFile(
+        file=io.BytesIO(prepared),
+        filename="prepared.webp",
+        headers=Headers({"content-type": "image/webp"}),
+    )
+    compress = MagicMock(side_effect=AssertionError("unexpected recompression"))
+    monkeypatch.setattr(media, "_compress_order_image_sync", compress)
+
+    storage_path, size, _, content_type = await media.save_order_upload(upload, 7)
+
+    assert (tmp_path / storage_path).read_bytes() == prepared
+    assert size == len(prepared)
+    assert content_type == "image/webp"
+    compress.assert_not_called()
 
 
 async def test_resolve_local_media_rejects_path_traversal(
