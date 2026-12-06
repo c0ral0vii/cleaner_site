@@ -27,8 +27,9 @@
             + '<p>Используем только технический cookie для сохранения выбора. <a href="cookies.html">Подробнее</a></p>'
             + '</div>'
             + '<div class="cookie-banner-actions">'
-            + '<button type="button" class="cookie-btn cookie-btn-secondary" data-cookie-choice="necessary">Только необходимые</button>'
             + '<button type="button" class="cookie-btn cookie-btn-primary" data-cookie-choice="all">Принять все</button>'
+            + '<button type="button" class="cookie-btn cookie-btn-reject" data-cookie-choice="rejected">Отклонить</button>'
+            + '<button type="button" class="cookie-btn cookie-btn-secondary" data-cookie-choice="necessary">Только необходимые</button>'
             + '</div>'
             + '</div>';
     }

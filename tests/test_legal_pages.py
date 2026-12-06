@@ -14,7 +14,14 @@ def test_legal_pages_and_cookie_controls_are_available() -> None:
     assert "№ 99-З" in privacy
     assert "cleaner_cookie_choice" in cookies
     assert 'data-cookie-choice="all"' in cookie_script
+    assert 'data-cookie-choice="rejected"' in cookie_script
     assert 'data-cookie-choice="necessary"' in cookie_script
+    assert "Тихевич Игорь Валентинович" in privacy
+    assert "АВ3764466" in privacy
+    assert "Igor-director@yandex.ru" in privacy
+    assert "Тихевич И. В." in index
+    assert "Тихевич Игорь Валентинович" not in index
+    assert "Igor-director@yandex.ru" not in index
 
 
 def test_cookie_banner_does_not_load_optional_trackers() -> None:
