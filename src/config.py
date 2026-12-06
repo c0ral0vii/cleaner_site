@@ -51,7 +51,14 @@ def load_settings() -> Settings:
         ),
         media_dir=media_dir,
         frontend_dir=PROJECT_ROOT / "frontend",
-        max_upload_bytes=int(os.getenv("MAX_UPLOAD_MB", "10")) * 1024 * 1024,
+        max_upload_bytes=int(
+            os.getenv(
+                "MAX_FILE_UPLOAD_MB",
+                os.getenv("MAX_UPLOAD_MB", "100"),
+            )
+        )
+        * 1024
+        * 1024,
     )
 
 

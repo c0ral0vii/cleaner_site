@@ -5,6 +5,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from fastapi import UploadFile
 from PIL import Image
 
 from src.db.models import SiteImage
@@ -35,6 +37,40 @@ async def test_save_responsive_image_runs_async_file_pipeline(
         assert path.is_file()
         with Image.open(path) as image:
             assert image.width == width
+
+
+async def test_upload_limit_is_applied_to_each_file_separately(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        media,
+        "settings",
+        replace(media.settings, max_upload_bytes=2),
+    )
+    first = UploadFile(file=io.BytesIO(b"ab"), filename="first.jpg")
+    second = UploadFile(file=io.BytesIO(b"cd"), filename="second.jpg")
+    oversized = UploadFile(file=io.BytesIO(b"abc"), filename="large.jpg")
+
+    assert await media.read_upload(first) == b"ab"
+    assert await media.read_upload(second) == b"cd"
+    with pytest.raises(media.MediaValidationError, match="превышает"):
+        await media.read_upload(oversized)
+
+
+def test_order_photo_is_strongly_compressed() -> None:
+    source = io.BytesIO()
+    Image.effect_noise((3200, 2400), 80).convert("RGB").save(
+        source,
+        "JPEG",
+        quality=95,
+    )
+
+    compressed = media._compress_order_image_sync(source.getvalue())
+
+    assert len(compressed) < len(source.getvalue())
+    with Image.open(io.BytesIO(compressed)) as image:
+        assert image.format == "WEBP"
+        assert max(image.size) == media.ORDER_IMAGE_MAX_SIDE
 
 
 async def test_resolve_local_media_rejects_path_traversal(

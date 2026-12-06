@@ -70,16 +70,17 @@ async def create_order(
             order_values["idempotency_key"] = idempotency_key
             order = await unit_of_work.orders.create(order_values)
             for upload in files:
-                storage_path, size, original_name = await save_order_upload(
-                    upload, order.id
-                )
+                (
+                    storage_path,
+                    size,
+                    original_name,
+                    content_type,
+                ) = await save_order_upload(upload, order.id)
                 saved_paths.append(settings.media_dir / storage_path)
                 unit_of_work.order_attachments.create(
                     order_id=order.id,
                     original_name=original_name,
-                    content_type=(
-                        upload.content_type or "application/octet-stream"
-                    ).lower(),
+                    content_type=content_type,
                     storage_path=storage_path,
                     size=size,
                 )

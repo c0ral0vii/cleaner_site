@@ -23,6 +23,8 @@ CONTENT_EXTENSIONS = {
     "video/mp4": ".mp4",
 }
 RESPONSIVE_WIDTHS = {"mobile": 480, "tablet": 768, "desktop": 1200}
+ORDER_IMAGE_MAX_SIDE = 1920
+ORDER_IMAGE_QUALITY = 62
 CASE_IMAGE_KEY = re.compile(r"^case_(\d+)_(before|after)$")
 CASE_CAPTION_LIMITS = {"caption_title": 120, "caption_text": 240}
 
@@ -74,19 +76,48 @@ async def read_upload(upload: UploadFile) -> bytes:
     return b"".join(chunks)
 
 
-async def save_order_upload(upload: UploadFile, order_id: int) -> tuple[str, int, str]:
+def _compress_order_image_sync(data: bytes) -> bytes:
+    _validate_image(data)
+    output = io.BytesIO()
+    with Image.open(io.BytesIO(data)) as source:
+        source = ImageOps.exif_transpose(source)
+        if getattr(source, "is_animated", False):
+            source.seek(0)
+        source = source.convert("RGB")
+        source.thumbnail(
+            (ORDER_IMAGE_MAX_SIDE, ORDER_IMAGE_MAX_SIDE),
+            Image.Resampling.LANCZOS,
+        )
+        source.save(
+            output,
+            "WEBP",
+            quality=ORDER_IMAGE_QUALITY,
+            method=6,
+        )
+    return output.getvalue()
+
+
+async def save_order_upload(
+    upload: UploadFile, order_id: int
+) -> tuple[str, int, str, str]:
     content_type = (upload.content_type or "").lower()
     data = await read_upload(upload)
     await validate_media(data, content_type)
 
-    extension = CONTENT_EXTENSIONS[content_type]
+    if content_type in ALLOWED_IMAGE_TYPES:
+        data = await asyncio.to_thread(_compress_order_image_sync, data)
+        extension = ".webp"
+        stored_content_type = "image/webp"
+    else:
+        extension = CONTENT_EXTENSIONS[content_type]
+        stored_content_type = content_type
     relative_path = Path("orders") / str(order_id) / f"{uuid.uuid4().hex}{extension}"
     absolute_path = settings.media_dir / relative_path
     await asyncio.to_thread(absolute_path.parent.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(absolute_path.write_bytes, data)
 
     original_name = Path(upload.filename or f"upload{extension}").name[:255]
-    return relative_path.as_posix(), len(data), original_name
+    return relative_path.as_posix(), len(data), original_name, stored_content_type
 
 
 def _safe_key(key: str) -> str:

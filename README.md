@@ -48,7 +48,7 @@ ADMIN_IDS=telegram_id_администратора
 INTERNAL_SERVICE_TOKEN=случайная_секретная_строка
 PUBLIC_BASE_URL=http://localhost:8000
 MEDIA_DIR=var/media
-MAX_UPLOAD_MB=10
+MAX_FILE_UPLOAD_MB=100
 ```
 
 Запустите инфраструктуру и примените миграции:

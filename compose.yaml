@@ -8,7 +8,7 @@ x-app-environment: &app-environment
   INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-change-me}
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
   MEDIA_DIR: /app/var/media
-  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+  MAX_FILE_UPLOAD_MB: ${MAX_FILE_UPLOAD_MB:-100}
 
 services:
   postgres:

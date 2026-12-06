@@ -1412,6 +1412,54 @@
         }
     }
 
+    function loadImageForCompression(file) {
+        return new Promise(function (resolve, reject) {
+            var image = new Image();
+            var url = URL.createObjectURL(file);
+            image.onload = function () {
+                URL.revokeObjectURL(url);
+                resolve(image);
+            };
+            image.onerror = function () {
+                URL.revokeObjectURL(url);
+                reject(new Error('Image decode failed'));
+            };
+            image.src = url;
+        });
+    }
+
+    function compressPhoto(file) {
+        if (!file || !/^image\//i.test(file.type)) return Promise.resolve(file);
+
+        return loadImageForCompression(file).then(function (image) {
+            var maxSide = 1920;
+            var scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+            var context = canvas.getContext('2d', { alpha: false });
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+            return new Promise(function (resolve) {
+                canvas.toBlob(function (blob) {
+                    if (!blob) {
+                        resolve(file);
+                        return;
+                    }
+                    var baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
+                    resolve(new File([blob], baseName + '.webp', {
+                        type: 'image/webp',
+                        lastModified: file.lastModified || Date.now()
+                    }));
+                }, 'image/webp', 0.62);
+            });
+        }, function () {
+            return file;
+        });
+    }
+
     function sendOrderRequest(payload, fileArr, onDone) {
         if (orderRequestInFlight) {
             showToast('Заявка уже отправляется. Пожалуйста, подождите.');
@@ -1419,21 +1467,22 @@
         }
 
         setOrderSubmitting(true);
-        var formData = new FormData();
-        formData.append('payload', JSON.stringify(payload));
-
-        (fileArr || []).forEach(function (item) {
-            if (item && item.file) formData.append('files', item.file, item.file.name);
-        });
-
-        return fetch(ORDERS_ENDPOINT, {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Idempotency-Key': createIdempotencyKey()
-            },
-            body: formData,
-            credentials: 'same-origin'
+        var files = (fileArr || []).filter(function (item) { return item && item.file; });
+        return Promise.all(files.map(function (item) { return compressPhoto(item.file); })).then(function (preparedFiles) {
+            var formData = new FormData();
+            formData.append('payload', JSON.stringify(payload));
+            preparedFiles.forEach(function (file) {
+                formData.append('files', file, file.name);
+            });
+            return fetch(ORDERS_ENDPOINT, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Idempotency-Key': createIdempotencyKey()
+                },
+                body: formData,
+                credentials: 'same-origin'
+            });
         }).then(function (response) {
             if (!response.ok) throw new Error('Order request failed with status ' + response.status);
             return response.json();
