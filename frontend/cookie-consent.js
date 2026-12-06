@@ -72,7 +72,7 @@
         return '<div class="cookie-banner" id="cookieBanner" role="dialog" aria-modal="false" aria-labelledby="cookieTitle">'
             + '<div class="cookie-banner-copy">'
             + '<b id="cookieTitle">Мы используем cookie</b>'
-            + '<p>Технические cookie нужны для работы сайта, а аналитику включим только с вашего разрешения. '
+            + '<p>Мы используем cookies для улучшения работы сайта.'
             + '<a href="cookies.html">Подробнее в Политике cookie</a></p>'
             + '</div>'
             + '<div class="cookie-banner-actions">'
