@@ -322,6 +322,7 @@
     var pfFiles = [];
     var finalFiles = [];
     var qoFiles = [];
+    var MAX_ORDER_PHOTOS = 10;
 
     /* ============ УТИЛИТЫ ============ */
     function fmt(n) { var r = Math.round(n * 100) / 100; return (r === Math.floor(r)) ? String(r) : r.toFixed(2).replace('.', ','); }
@@ -1390,7 +1391,14 @@
     }
 
     function addUploadFiles(arr, files, onPrepared) {
-        for (var i = 0; i < files.length; i++) {
+        var availableSlots = Math.max(0, MAX_ORDER_PHOTOS - arr.length);
+        var filesToAdd = Math.min(files.length, availableSlots);
+
+        if (files.length > availableSlots) {
+            showToast('К одной заявке можно прикрепить не более ' + MAX_ORDER_PHOTOS + ' фотографий', true);
+        }
+
+        for (var i = 0; i < filesToAdd; i++) {
             (function (file) {
                 var item = {
                     file: file,
