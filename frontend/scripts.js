@@ -9,6 +9,7 @@
     var ORDERS_ENDPOINT = '/api/v1/orders';
     var SITE_CONFIG_ENDPOINT = '/api/v1/site-config';
     var MINIMUM_ORDER = 100;
+    var METRIKA_COUNTER_ID = 114936332;
 
     /* ============ СПРАВОЧНИКИ КАЛЬКУЛЯТОРА ============ */
     var TABS = [
@@ -328,6 +329,17 @@
     function fmt(n) { var r = Math.round(n * 100) / 100; return (r === Math.floor(r)) ? String(r) : r.toFixed(2).replace('.', ','); }
     function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
     function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+
+    function trackMetrikaGoal(target, payload) {
+        if (typeof window.ym !== 'function') return;
+
+        var params = { order_source: payload.source || 'unknown' };
+        if (typeof payload.total === 'number') {
+            params.order_price = payload.total;
+            params.currency = payload.currency || 'BYN';
+        }
+        window.ym(METRIKA_COUNTER_ID, 'reachGoal', target, params);
+    }
 
     window.closeMobileMenu = function () {
         var mm = document.getElementById('mmenu');
@@ -1555,6 +1567,7 @@
             if (!response.ok) throw new Error('Order request failed with status ' + response.status);
             return response.json();
         }).then(function (order) {
+            trackMetrikaGoal('generate_lead', payload);
             if (onDone) onDone(order);
             return order;
         }, function (error) {

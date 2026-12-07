@@ -41,17 +41,18 @@
         var script = document.createElement('script');
         script.id = METRIKA_SCRIPT_ID;
         script.async = true;
-        script.src = 'https://mc.yandex.ru/metrika/tag.js';
-        script.onload = function () {
-            if (!hasAnalyticsConsent()) return;
-            window.ym(counterId, 'init', {
-                clickmap: true,
-                trackLinks: true,
-                accurateTrackBounce: true,
-                webvisor: false
-            });
-        };
+        script.src = 'https://mc.yandex.ru/metrika/tag.js?id=' + counterId;
         document.head.appendChild(script);
+        window.ym(counterId, 'init', {
+            ssr: true,
+            webvisor: true,
+            clickmap: true,
+            ecommerce: 'dataLayer',
+            referrer: document.referrer,
+            url: window.location.href,
+            trackLinks: true,
+            accurateTrackBounce: true
+        });
     }
 
     function disableMetrika() {
