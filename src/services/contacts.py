@@ -26,9 +26,11 @@ def _normalize_phone(value: str) -> str:
 def _normalize_telegram(value: str) -> str:
     username = value.strip()
     if "t.me/" in username:
-        username = urlparse(
-            username if "://" in username else f"https://{username}"
-        ).path.strip("/").split("/", 1)[0]
+        username = (
+            urlparse(username if "://" in username else f"https://{username}")
+            .path.strip("/")
+            .split("/", 1)[0]
+        )
     username = username.removeprefix("@").strip()
     if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
         raise ValueError("Введите Telegram username, например @igortv21")
@@ -61,21 +63,7 @@ def _normalize_yandex_maps(value: str) -> str:
     raw_value = value.strip()
     if "://" not in raw_value:
         raw_value = f"https://{raw_value}"
-    parsed = urlparse(raw_value)
-    hostname = (parsed.hostname or "").lower()
-    is_yandex = (
-        hostname == "yandex.com"
-        or hostname.startswith("yandex.")
-        or hostname.startswith("www.yandex.")
-    )
-    if (
-        parsed.scheme != "https"
-        or not is_yandex
-        or not parsed.path.startswith("/maps")
-    ):
-        raise ValueError(
-            "Введите HTTPS-ссылку на объект в Яндекс Картах"
-        )
+
     return raw_value
 
 
@@ -100,9 +88,9 @@ def format_phone(phone: str) -> str:
 
 def contacts_to_dict(contacts: SiteContacts) -> dict[str, Any]:
     phone_digits = re.sub(r"\D", "", contacts.phone)
-    instagram_username = urlparse(contacts.instagram_url).path.strip("/").split(
-        "/", 1
-    )[0]
+    instagram_username = (
+        urlparse(contacts.instagram_url).path.strip("/").split("/", 1)[0]
+    )
     return {
         "phone": contacts.phone,
         "phone_display": format_phone(contacts.phone),
